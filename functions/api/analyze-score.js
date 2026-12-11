@@ -1,3 +1,4 @@
+// Motor OMR unificado con Piano Acordes (gemini-3.5-flash-lite + himnos referencia: 101. ¡El Vive! Ab 6/8, 48. Te Mereces Toda Gloria C 6/4)
 /**
  * functions/api/analyze-score.js
  * Cloudflare Pages Function para análisis OMR (Optical Music Recognition) con Gemini Vision.
