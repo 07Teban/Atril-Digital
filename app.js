@@ -378,6 +378,7 @@ const runtime = {
   medleySavedTransposes: null,
   pendingExcelMedleys: [],
   autoSyncTimer: null,
+  lastVisibilityPullAt: 0,
   pendingCloudConflict: null,
   pendingRestoreData: null
 };
@@ -3217,9 +3218,10 @@ function confirmMedleyExcelImport() {
 
   runtime.pendingExcelMedleys.forEach((m, mIdx) => {
     const cleanName = (m.name || '').trim();
-    if (!cleanName || !m.rows.length) return;
+    const listEntries = Array.isArray(m.entries) ? m.entries : (Array.isArray(m.rows) ? m.rows : []);
+    if (!cleanName || !listEntries.length) return;
     const itemIds = [];
-    m.rows.forEach((r, rIdx) => {
+    listEntries.forEach((r, rIdx) => {
       const targetNorm = normalizeSearchStr(r.title);
       let found = forLyrics
         ? state.lyrics.find((l) => normalizeSearchStr(l.title) === targetNorm || normalizeSearchStr(l.title).includes(targetNorm))
@@ -3279,7 +3281,9 @@ function confirmMedleyExcelImport() {
 
   saveState();
   closeAllTransientUi();
-  renderSidebar();
+  renderSidebarHeaderAndFolders();
+  renderActiveModeList();
+  renderHubCounters();
   showToast(`${createdMedleys} Medley(s) de ${store.itemLabel} importados${createdItems ? ` y ${createdItems} nuevas creadas` : ''}.`, 'success');
 }
 
@@ -3289,6 +3293,13 @@ function renderVisualPlacer() {
   const ta = document.getElementById('editorContentTextarea');
   if (!wrap || !ta) return;
 
+  const editorModal = document.getElementById('editorModal');
+  const prevWrapScrollTop = wrap.scrollTop;
+  const prevWrapScrollLeft = wrap.scrollLeft;
+  const prevModalScrollTop = editorModal ? editorModal.scrollTop : 0;
+  const prevHeight = wrap.getBoundingClientRect().height;
+  if (prevHeight > 0) wrap.style.minHeight = `${Math.ceil(prevHeight)}px`;
+
   if (diatWrap) {
     const keyVal = document.getElementById('editorKeyInput')?.value.trim() || detectKey(ta.value) || 'C';
     const diat = getDiatonicChords(keyVal, state.notation);
@@ -3296,8 +3307,6 @@ function renderVisualPlacer() {
     diatWrap.innerHTML = diat.map((d) => `
       <button type="button" data-action="placer-pick-chord" data-chord="${escapeHtml(d.chord)}" class="rounded-lg border px-2.5 py-1 font-mono text-xs font-bold ${activeC === d.chord ? 'is-active-tab' : 'studio-btn'}">${escapeHtml(d.chord)}</button>`).join('');
   }
-
-  wrap.innerHTML = '';
 
   // Medir ancho exacto de un carácter monoespaciado (idéntico al lyricLayer: text-sm font-bold)
   const probe = document.createElement('span');
@@ -3309,19 +3318,20 @@ function renderVisualPlacer() {
   const charW = measuredW > 2 ? measuredW : 8.4;
   wrap.removeChild(probe);
 
+  const frag = document.createDocumentFragment();
   const rows = parseTextToPlacerRows(ta.value);
   rows.forEach((row, rowIdx) => {
     if (row.kind === 'empty') {
       const gap = document.createElement('div');
       gap.className = 'h-2';
-      wrap.appendChild(gap);
+      frag.appendChild(gap);
       return;
     }
     if (row.kind === 'section') {
       const sec = document.createElement('div');
       sec.className = 'text-[11px] font-bold uppercase tracking-wider studio-muted pt-1.5 px-2';
       sec.textContent = row.text;
-      wrap.appendChild(sec);
+      frag.appendChild(sec);
       return;
     }
 
@@ -3402,7 +3412,18 @@ function renderVisualPlacer() {
       }
     });
 
-    wrap.appendChild(rowEl);
+    frag.appendChild(rowEl);
+  });
+
+  wrap.replaceChildren(frag);
+  wrap.scrollTop = prevWrapScrollTop;
+  wrap.scrollLeft = prevWrapScrollLeft;
+  if (editorModal) editorModal.scrollTop = prevModalScrollTop;
+  wrap.style.minHeight = '';
+  requestAnimationFrame(() => {
+    wrap.scrollTop = prevWrapScrollTop;
+    wrap.scrollLeft = prevWrapScrollLeft;
+    if (editorModal) editorModal.scrollTop = prevModalScrollTop;
   });
 }
 
@@ -4219,6 +4240,7 @@ function buildLightweightCloudPayload() {
     profileMeta: {
       name: state.profile.name,
       avatarIcon: state.profile.avatarIcon,
+      avatarDataUrl: state.profile.avatarDataUrl || '',
       simplifyLevel: state.profile.simplifyLevel ?? 0,
       pianoAudioEnabled: state.profile.pianoAudioEnabled !== false,
       pianoVolume: state.profile.pianoVolume ?? 0.8
@@ -4273,6 +4295,7 @@ function applyLightweightCloudPayload(payload = {}, mode = 'replace') {
     const pm = payload.profileMeta;
     if (pm.name) state.profile.name = pm.name;
     if (pm.avatarIcon) state.profile.avatarIcon = pm.avatarIcon;
+    if (typeof pm.avatarDataUrl === 'string') state.profile.avatarDataUrl = pm.avatarDataUrl;
     if (pm.simplifyLevel !== undefined) {
       state.profile.simplifyLevel = pm.simplifyLevel;
       state.simplifyChords = Number(pm.simplifyLevel) >= 1;
@@ -4538,11 +4561,14 @@ async function syncPushToSupabase(options = {}) {
         action: 'push',
         rowId,
         accessToken: state.profile.accessToken || '',
+        refreshToken: state.profile.refreshToken || '',
         payload: buildLightweightCloudPayload()
       })
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    if (data.newAccessToken) state.profile.accessToken = data.newAccessToken;
+    if (data.newRefreshToken) state.profile.refreshToken = data.newRefreshToken;
     state.cloud.syncStatus = 'synced';
     state.cloud.lastSyncedAt = Date.now();
     state.cloud.cloudUpdatedAt = data.updatedAt || new Date().toISOString();
@@ -4565,12 +4591,16 @@ async function syncPullFromSupabase(options = {}) {
       body: JSON.stringify({
         action: 'pull',
         rowId,
-        accessToken: state.profile.accessToken || ''
+        accessToken: state.profile.accessToken || '',
+        refreshToken: state.profile.refreshToken || ''
       })
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    if (data.newAccessToken) state.profile.accessToken = data.newAccessToken;
+    if (data.newRefreshToken) state.profile.refreshToken = data.newRefreshToken;
     if (!data.found || !data.payload) {
+      if (data.newAccessToken) saveState({ skipCloudSchedule: true });
       if (!silent) showToast('Tu nube está vacía aún; se subirá tu copia local.', 'info');
       if (state.songs.length || state.lyrics.length) await syncPushToSupabase({ silent: true });
       return;
@@ -4594,6 +4624,10 @@ async function syncPullFromSupabase(options = {}) {
     state.cloud.cloudUpdatedAt = data.updatedAt || '';
     saveState({ skipCloudSchedule: true });
     applyRootHtmlClasses();
+    updateHeaderProfileBadge();
+    if (!document.getElementById('profileModal')?.classList.contains('hidden')) {
+      renderProfileModal();
+    }
     if (!silent) {
       closeAllTransientUi();
       switchMode(state.activeMode);
@@ -4641,6 +4675,8 @@ async function handleOAuthHashOnBoot() {
     const params = new URLSearchParams(hash.slice(1));
     const accessToken = params.get('access_token');
     if (!accessToken) return;
+    const refreshToken = params.get('refresh_token') || '';
+    const authType = params.get('type') || '';
     let email = '';
     let userId = '';
     let name = '';
@@ -4652,6 +4688,7 @@ async function handleOAuthHashOnBoot() {
     } catch {}
     state.profile.loggedIn = true;
     state.profile.accessToken = accessToken;
+    if (refreshToken) state.profile.refreshToken = refreshToken;
     state.profile.userId = userId;
     state.profile.email = email;
     state.profile.name = name || state.profile.name || 'Músico';
@@ -4660,8 +4697,17 @@ async function handleOAuthHashOnBoot() {
     document.getElementById('loginGateOverlay')?.classList.add('hidden');
     saveState({ skipCloudSchedule: true });
     applyRootHtmlClasses();
+    updateHeaderProfileBadge();
     await syncPullFromSupabase({ silent: true });
-    showToast(`¡Conectado con Google (${state.profile.name})!`, 'success');
+    if (authType === 'recovery') {
+      openModalById('profileModal');
+      renderProfileModal();
+      const passInput = document.getElementById('profileNewPassInput');
+      passInput?.focus();
+      showToast('Enlace de recuperación verificado. Escribe tu nueva contraseña y pulsa Actualizar.', 'info');
+    } else {
+      showToast(`¡Sesión iniciada (${state.profile.name})!`, 'success');
+    }
   } catch {}
 }
 
@@ -6372,6 +6418,16 @@ function bindGlobalEvents() {
     e.preventDefault(); runtime.deferredInstallPrompt = e;
     const btn = document.getElementById('installPwaBtn');
     btn?.classList.remove('hidden'); btn?.classList.add('inline-flex');
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state.profile.loggedIn && navigator.onLine !== false) {
+      const now = Date.now();
+      if (now - (runtime.lastVisibilityPullAt || 0) > 15000) {
+        runtime.lastVisibilityPullAt = now;
+        syncPullFromSupabase({ silent: true });
+      }
+    }
   });
 }
 
