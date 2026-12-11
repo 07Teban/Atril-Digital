@@ -253,6 +253,7 @@ const state = {
   chordWeight: 'bold', // 'bold' | 'normal'
   chordColors: [...DEFAULT_TEN_COLORS],
   activeChordColor: DEFAULT_TEN_COLORS[0],
+  appIconStyle: 'photo',
 
   fontSize: 17,
   lineHeight: 1.65,
@@ -418,7 +419,7 @@ function loadPersistedState() {
     const scalarKeys = [
       'sessionMode', 'initialViewMode', 'activeMode', 'theme', 'sheetStyle', 'rehearsalMode', 'stageLocked', 'inboxRouteFolder',
       'desktopSidebarCollapsed', 'notation', 'accidentalPref', 'simplifyChords', 'lyricsOnly',
-      'chordWeight', 'activeChordColor', 'fontSize', 'lineHeight', 'scrollSpeed', 'metronomeBpm',
+      'chordWeight', 'activeChordColor', 'appIconStyle', 'fontSize', 'lineHeight', 'scrollSpeed', 'metronomeBpm',
       'activeSongId', 'activeScoreId', 'activeLyricId'
     ];
     for (const k of scalarKeys) {
@@ -476,6 +477,7 @@ function saveState() {
       chordWeight: state.chordWeight,
       chordColors: state.chordColors,
       activeChordColor: state.activeChordColor,
+      appIconStyle: state.appIconStyle,
       fontSize: state.fontSize,
       lineHeight: state.lineHeight,
       scrollSpeed: state.scrollSpeed,
@@ -611,6 +613,77 @@ function closeMobileSidebar() {
 // ============================================================================
 // TEMAS, 10 COLORES, MODO ENSAYO Y BLOQUEO DE ESCENARIO
 // ============================================================================
+const BRAND_GRAND_PIANO_SVG = (cls = 'h-5 w-5') =>
+  `<svg viewBox="0 0 64 64" class="${cls}" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 14 L50 28"/><path d="M18 14 L16 17 L44 29"/><path d="M21 19 L16 28"/><path d="M14 28 H50 Q53 28 53 31 V34 H11 V31 Q11 28 14 28 Z"/><rect x="10" y="34" width="44" height="7" rx="1.5"/><path d="M18 34 V38 M26 34 V38 M34 34 V38 M42 34 V38 M48 34 V38"/><path d="M14 41 V55 M18 41 V55 M14 55 Q16 57 18 55"/><path d="M46 41 V55 M50 41 V55 M46 55 Q48 57 50 55"/><rect x="24" y="45" width="16" height="4" rx="2"/><rect x="26" y="49" width="12" height="6" rx="1"/></svg>`;
+
+const BRAND_CLASSIC_PIANO_SVG = (cls = 'h-5 w-5') =>
+  `<svg viewBox="0 0 24 24" class="${cls}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v9m4-9v9m4-9v9"/><path d="M7 4h2v7H7zm5 0h2v7h-2z" fill="currentColor" stroke="none"/></svg>`;
+
+function buildTintedPianoIconDataUrl(styleMode, accentHex) {
+  try {
+    const svg = styleMode === 'classic'
+      ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="42" fill="${accentHex}"/><g transform="translate(36,36) scale(5)" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v9m4-9v9m4-9v9"/><path d="M7 4h2v7H7zm5 0h2v7h-2z" fill="#ffffff" stroke="none"/></g></svg>`
+      : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="42" fill="${accentHex}"/><g transform="translate(24,24) scale(2.25)" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 14 L50 28"/><path d="M18 14 L16 17 L44 29"/><path d="M21 19 L16 28"/><path d="M14 28 H50 Q53 28 53 31 V34 H11 V31 Q11 28 14 28 Z"/><rect x="10" y="34" width="44" height="7" rx="1.5"/><path d="M18 34 V38 M26 34 V38 M34 34 V38 M42 34 V38 M48 34 V38"/><path d="M14 41 V55 M18 41 V55 M14 55 Q16 57 18 55"/><path d="M46 41 V55 M50 41 V55 M46 55 Q48 57 50 55"/><rect x="24" y="45" width="16" height="4" rx="2"/><rect x="26" y="49" width="12" height="6" rx="1"/></g></svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  } catch {
+    return './icons/icon-192.png';
+  }
+}
+
+function applyAppIconStyle() {
+  const mode = state.appIconStyle || 'photo';
+  const accent = state.activeChordColor || DEFAULT_TEN_COLORS[0];
+  const webWrap = document.getElementById('brandLogoIconWrap');
+  const gateWrap = document.getElementById('loginGateLogoWrap');
+  const useClassic = mode === 'classic';
+
+  if (webWrap) webWrap.innerHTML = useClassic ? BRAND_CLASSIC_PIANO_SVG('h-5 w-5') : BRAND_GRAND_PIANO_SVG('h-5 w-5');
+  if (gateWrap) gateWrap.innerHTML = useClassic ? BRAND_CLASSIC_PIANO_SVG('h-7 w-7') : BRAND_GRAND_PIANO_SVG('h-7 w-7');
+
+  const faviconEl = document.getElementById('appFaviconLink');
+  const appleEl = document.getElementById('appleTouchIconLink');
+  const webIconHref = buildTintedPianoIconDataUrl(useClassic ? 'classic' : 'accent', accent);
+  const mobileIconHref = mode === 'photo' ? './icons/icon-192.png' : buildTintedPianoIconDataUrl(mode, accent);
+  if (faviconEl) faviconEl.setAttribute('href', webIconHref);
+  if (appleEl) appleEl.setAttribute('href', mobileIconHref);
+}
+
+function renderAppIconStyleGrid() {
+  const grid = document.getElementById('appIconStyleGrid');
+  if (!grid) return;
+  const cur = state.appIconStyle || 'photo';
+  const accent = state.activeChordColor || DEFAULT_TEN_COLORS[0];
+  const options = [
+    {
+      id: 'photo',
+      label: 'Piano crema (Foto)',
+      desc: 'Celular: foto original · Web: piano color principal',
+      preview: `<img src="./icons/icon-192.png" alt="Piano original" class="h-10 w-10 rounded-xl object-cover border shrink-0" />`
+    },
+    {
+      id: 'accent',
+      label: 'Piano color principal',
+      desc: 'Celular y Web con el piano de cola en tu color',
+      preview: `<span class="flex h-10 w-10 items-center justify-center rounded-xl text-white shrink-0 shadow-xs" style="background:${escapeHtml(accent)}">${BRAND_GRAND_PIANO_SVG('h-6 w-6')}</span>`
+    },
+    {
+      id: 'classic',
+      label: 'Teclado Piano Acordes',
+      desc: 'Ícono clásico de teclas en tu color principal',
+      preview: `<span class="flex h-10 w-10 items-center justify-center rounded-xl text-white shrink-0 shadow-xs" style="background:${escapeHtml(accent)}">${BRAND_CLASSIC_PIANO_SVG('h-6 w-6')}</span>`
+    }
+  ];
+  grid.innerHTML = options.map((opt) => `
+    <button type="button" data-action="select-app-icon-style" data-icon-style="${opt.id}" class="flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition ${cur === opt.id ? 'border-emerald-500 ring-1 ring-emerald-500 bg-emerald-500/5' : 'studio-btn'}">
+      ${opt.preview}
+      <div class="min-w-0">
+        <span class="block font-bold text-xs leading-tight">${opt.label}</span>
+        <span class="block text-[10px] studio-muted mt-0.5 leading-snug">${opt.desc}</span>
+      </div>
+    </button>
+  `).join('');
+}
+
 function applyRootHtmlClasses() {
   const html = document.documentElement;
   const allBgIds = BACKGROUND_THEMES.map((t) => t.id);
@@ -632,6 +705,7 @@ function applyRootHtmlClasses() {
   const isDarkSurface = activeBg.dark || activeSheet.dark;
   const chordReadable = isDarkSurface ? adjustHexBrightness(accent, 68) : accent;
   html.style.setProperty('--accent', accent);
+  applyAppIconStyle();
   html.style.setProperty('--accent-hover', adjustHexBrightness(accent, -18));
   html.style.setProperty('--accent-soft', `rgba(${r}, ${g}, ${b}, 0.14)`);
   html.style.setProperty('--accent-soft-hover', `rgba(${r}, ${g}, ${b}, 0.25)`);
@@ -772,7 +846,7 @@ function switchMode(targetMode) {
 
   document.documentElement.classList.toggle('mode-hub', targetMode === 'hub');
   if (targetMode === 'hub') {
-    sidebar.classList.add('lg:hidden');
+    sidebar?.classList.add('lg:hidden');
     if (desktopToggleBtn) {
       desktopToggleBtn.disabled = true;
       desktopToggleBtn.classList.add('opacity-40', 'cursor-not-allowed');
@@ -784,7 +858,7 @@ function switchMode(targetMode) {
       desktopToggleBtn.disabled = false;
       desktopToggleBtn.classList.remove('opacity-40', 'cursor-not-allowed');
     }
-    sidebar.classList.toggle('lg:hidden', Boolean(state.desktopSidebarCollapsed));
+    sidebar?.classList.toggle('lg:hidden', Boolean(state.desktopSidebarCollapsed));
     setLucideIcon('desktopSidebarIcon', state.desktopSidebarCollapsed ? 'panel-left-open' : 'panel-left-close');
   }
 
@@ -795,9 +869,9 @@ function switchMode(targetMode) {
   if (targetMode === 'hub') {
     renderHubCounters();
   } else {
-    document.getElementById('songList').classList.toggle('hidden', targetMode !== 'songs');
-    document.getElementById('scoreList').classList.toggle('hidden', targetMode !== 'scores');
-    document.getElementById('lyricList').classList.toggle('hidden', targetMode !== 'lyrics');
+    document.getElementById('songList')?.classList.toggle('hidden', targetMode !== 'songs');
+    document.getElementById('scoreList')?.classList.toggle('hidden', targetMode !== 'scores');
+    document.getElementById('lyricList')?.classList.toggle('hidden', targetMode !== 'lyrics');
 
     restoreModeSidebarControls(targetMode);
     renderSidebarHeaderAndFolders();
@@ -3646,11 +3720,12 @@ function ensureFolderPathForMode(mode, folderPath = '') {
     .map((p) => p.trim())
     .filter(Boolean);
   if (!parts.length) return '';
-  if (!state.folders[mode]) state.folders[mode] = [];
+  const storeKey = mode === 'lyrics' ? 'lyricFolders' : (mode === 'scores' ? 'scoreFolders' : 'folders');
+  if (!Array.isArray(state[storeKey])) state[storeKey] = [];
 
   let parentId = null;
   for (const name of parts) {
-    let found = state.folders[mode].find(
+    let found = state[storeKey].find(
       (f) => f.name.toLowerCase() === name.toLowerCase() && (f.parentId || null) === parentId
     );
     if (!found) {
@@ -3660,7 +3735,7 @@ function ensureFolderPathForMode(mode, folderPath = '') {
         color: '#047857',
         parentId
       };
-      state.folders[mode].push(found);
+      state[storeKey].push(found);
     }
     parentId = found.id;
   }
@@ -3896,6 +3971,7 @@ function bindGlobalEvents() {
           document.getElementById('prefViewModeSelect').value = state.initialViewMode || 'hub';
         }
         renderTenColorPalette();
+        renderAppIconStyleGrid();
         renderBackgroundThemesGrid();
         renderSheetFormatsGrid();
         renderTrashList();
@@ -3914,10 +3990,20 @@ function bindGlobalEvents() {
         if (stab === 'diag') { renderTrashList(); updateStorageDiagnostics(); }
         break;
       }
+      case 'select-app-icon-style': {
+        const styleId = actionEl.dataset.iconStyle || 'photo';
+        state.appIconStyle = styleId;
+        applyAppIconStyle();
+        renderAppIconStyleGrid();
+        saveState();
+        showToast('Ícono de la aplicación actualizado.', 'success');
+        break;
+      }
       case 'select-chord-color':
         state.activeChordColor = actionEl.dataset.color;
         applyRootHtmlClasses();
         renderTenColorPalette();
+        renderAppIconStyleGrid();
         renderBackgroundThemesGrid();
         renderSheetFormatsGrid();
         saveState();

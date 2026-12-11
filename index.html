@@ -9,8 +9,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Atril Digital — Estudio &amp; Escenario</title>
   <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link id="appFaviconLink" rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link id="appleTouchIconLink" rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body class="min-h-screen flex flex-col antialiased selection:bg-amber-500/20">
@@ -19,8 +19,8 @@
   <div id="loginGateOverlay" class="fixed inset-0 z-[80] hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="loginGateTitle">
     <div class="studio-sheet w-full max-w-md rounded-2xl border p-6 shadow-2xl space-y-5">
       <div class="flex items-center gap-3">
-        <span class="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-700 text-white shadow-sm">
-          <i data-lucide="music-2" class="h-6 w-6"></i>
+        <span id="loginGateLogoWrap" class="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-700 text-white shadow-sm">
+          <svg viewBox="0 0 64 64" class="h-7 w-7" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 14 L50 28"/><path d="M18 14 L16 17 L44 29"/><path d="M21 19 L16 28"/><path d="M14 28 H50 Q53 28 53 31 V34 H11 V31 Q11 28 14 28 Z"/><rect x="10" y="34" width="44" height="7" rx="1.5"/><path d="M18 34 V38 M26 34 V38 M34 34 V38 M42 34 V38 M48 34 V38"/><path d="M14 41 V55 M18 41 V55 M14 55 Q16 57 18 55"/><path d="M46 41 V55 M50 41 V55 M46 55 Q48 57 50 55"/><rect x="24" y="45" width="16" height="4" rx="2"/><rect x="26" y="49" width="12" height="6" rx="1"/></svg>
         </span>
         <div>
           <h2 id="loginGateTitle" class="text-xl font-extrabold tracking-tight">Atril Digital</h2>
@@ -104,8 +104,8 @@
         </button>
 
         <button id="brandHomeBtn" type="button" data-action="switch-mode" data-mode="hub" class="flex items-center gap-2.5 rounded-xl px-1.5 py-1 text-left transition hover:opacity-90" title="Ir al Inicio">
-          <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-sm">
-            <i data-lucide="music-2" class="h-5 w-5"></i>
+          <span id="brandLogoIconWrap" class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-sm">
+            <svg viewBox="0 0 64 64" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 14 L50 28"/><path d="M18 14 L16 17 L44 29"/><path d="M21 19 L16 28"/><path d="M14 28 H50 Q53 28 53 31 V34 H11 V31 Q11 28 14 28 Z"/><rect x="10" y="34" width="44" height="7" rx="1.5"/><path d="M18 34 V38 M26 34 V38 M34 34 V38 M42 34 V38 M48 34 V38"/><path d="M14 41 V55 M18 41 V55 M14 55 Q16 57 18 55"/><path d="M46 41 V55 M50 41 V55 M46 55 Q48 57 50 55"/><rect x="24" y="45" width="16" height="4" rx="2"/><rect x="26" y="49" width="12" height="6" rx="1"/></svg>
           </span>
           <div>
             <span class="block text-sm sm:text-base font-bold leading-tight tracking-tight">Atril Digital</span>
@@ -1415,6 +1415,12 @@
           <div id="tenColorPaletteGrid" class="grid grid-cols-5 gap-2"></div>
         </div>
 
+        <div class="rounded-xl border p-4 space-y-2.5">
+          <h4 class="font-bold text-sm">Ícono de la Aplicación (Celular y Web)</h4>
+          <p class="studio-muted">Elige cómo quieres usar el ícono en tu celular (PWA / pantalla de inicio). En la web se mantiene el piano con tu color principal:</p>
+          <div id="appIconStyleGrid" class="grid grid-cols-1 sm:grid-cols-3 gap-2"></div>
+        </div>
+
         <div class="rounded-xl border p-4 space-y-2">
           <label for="prefViewModeSelect" class="block font-bold text-sm">Vista inicial al abrir Atril Digital</label>
           <select id="prefViewModeSelect" class="w-full rounded-xl border px-3 py-2 studio-input">
@@ -1784,8 +1790,6 @@
 
   <div id="toastContainer" aria-live="polite" class="fixed bottom-20 lg:bottom-6 right-4 z-[90] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
 
-  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" defer></script>
-  <script type="module" src="./app.js"></script>
 
   <!-- Modal Renombrar y Editar Metadatos de Partitura -->
   <div id="scoreMetaModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-3 sm:p-5 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="scoreMetaHeading">
@@ -1907,5 +1911,7 @@
     </div>
   </div>
 
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" defer></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>
