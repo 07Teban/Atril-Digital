@@ -161,7 +161,7 @@ code, pre, .font-mono {
 }
 
 .studio-input:focus {
-  outline: 2px solid #d97706;
+  outline: 2px solid var(--accent, #047857);
   outline-offset: 1px;
 }
 
@@ -177,7 +177,7 @@ code, pre, .font-mono {
 }
 
 .studio-btn:hover {
-  border-color: #d97706;
+  border-color: var(--accent, #047857);
 }
 
 .studio-list-item:hover {
@@ -301,7 +301,8 @@ html.theme-oled .is-active-nav {
   color: var(--chord-color);
   font-weight: 700;
   letter-spacing: 0;
-  margin-top: 0.35em;
+  margin-top: 0.18em;
+  line-height: 1.12;
   user-select: none;
 }
 
@@ -797,4 +798,717 @@ html.theme-oled .dark\:bg-amber-600 { background-color: #d97706; }
     color: #000000 !important;
     font-weight: 700 !important;
   }
+}
+
+/* ==========================================================================
+   6. SISTEMA DINÁMICO DE COLOR PRINCIPAL (--accent), MODO HUB,
+      10+ FONDOS Y 10+ FORMATOS DE HOJA
+   ========================================================================== */
+:root {
+  --accent: #047857;
+  --accent-hover: #065f46;
+  --accent-soft: rgba(4, 120, 87, 0.14);
+  --accent-soft-hover: rgba(4, 120, 87, 0.24);
+  --accent-border: rgba(4, 120, 87, 0.42);
+}
+
+/* Re-mapeo global de acentos principales al color elegido en Preferencias */
+.bg-emerald-700,
+.bg-emerald-600 {
+  background-color: var(--accent) !important;
+}
+.hover\:bg-emerald-700:hover,
+.hover\:bg-emerald-600:hover {
+  background-color: var(--accent-hover) !important;
+}
+.text-emerald-700,
+.text-emerald-600,
+.text-emerald-400 {
+  color: var(--chord-color, var(--accent)) !important;
+}
+.bg-emerald-500\/15 {
+  background-color: var(--accent-soft) !important;
+}
+.border-emerald-500 {
+  border-color: var(--accent) !important;
+}
+.bg-emerald-500 {
+  background-color: var(--accent) !important;
+}
+.studio-list-active {
+  background-color: var(--accent-soft) !important;
+  color: var(--chord-color, var(--accent)) !important;
+  font-weight: 700;
+}
+.is-active-nav {
+  background-color: var(--bg-sheet);
+  color: var(--chord-color, var(--accent)) !important;
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+.is-active-tab {
+  background-color: var(--accent) !important;
+  color: #ffffff !important;
+  border-color: var(--accent) !important;
+}
+.is-active-pill {
+  background-color: var(--accent-soft) !important;
+  border-color: var(--accent) !important;
+  color: var(--chord-color, var(--accent)) !important;
+  font-weight: 700;
+}
+.chord-chip {
+  background-color: var(--accent-soft);
+  color: var(--chord-color, var(--accent));
+  border-color: var(--accent-border);
+}
+.chord-chip:hover {
+  background-color: var(--accent-soft-hover);
+}
+.placer-word-btn {
+  border-bottom-color: var(--accent-border);
+}
+#diagStorageBar {
+  background-color: var(--accent) !important;
+}
+
+/* Ocultar completamente barra lateral y sus botones en Inicio (Hub) */
+html.mode-hub #appSidebar,
+html.mode-hub #desktopSidebarToggleBtn,
+html.mode-hub #mobileSidebarBtn {
+  display: none !important;
+}
+
+/* 10 NUEVAS TEMÁTICAS DE FONDO */
+html.theme-midnight {
+  --bg-app: #0b1220;
+  --bg-surface: #111a2e;
+  --bg-sheet: #142038;
+  --bg-subpanel: #192642;
+  --bg-segmented: #0f172a;
+  --bg-input: #0e1627;
+  --text-primary: #eef2ff;
+  --text-muted: #94a3b8;
+  --border-color: #233354;
+  --sheet-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+html.theme-forest {
+  --bg-app: #091511;
+  --bg-surface: #0e201a;
+  --bg-sheet: #122820;
+  --bg-subpanel: #173228;
+  --bg-segmented: #0b1b16;
+  --bg-input: #0c1d17;
+  --text-primary: #ecfdf5;
+  --text-muted: #86b3a1;
+  --border-color: #1f4235;
+  --sheet-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+html.theme-slate {
+  --bg-app: #0f172a;
+  --bg-surface: #1e293b;
+  --bg-sheet: #1a2436;
+  --bg-subpanel: #273549;
+  --bg-segmented: #162032;
+  --bg-input: #141d2e;
+  --text-primary: #f1f5f9;
+  --text-muted: #94a3b8;
+  --border-color: #334155;
+  --sheet-shadow: 0 6px 22px rgba(0, 0, 0, 0.42);
+}
+html.theme-espresso {
+  --bg-app: #18110d;
+  --bg-surface: #231914;
+  --bg-sheet: #291e18;
+  --bg-subpanel: #33251d;
+  --bg-segmented: #1e1510;
+  --bg-input: #1f1611;
+  --text-primary: #f5ebe0;
+  --text-muted: #b69f8c;
+  --border-color: #3f2f25;
+  --sheet-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
+}
+html.theme-plum {
+  --bg-app: #160f1d;
+  --bg-surface: #21162c;
+  --bg-sheet: #271b34;
+  --bg-subpanel: #312242;
+  --bg-segmented: #1c1326;
+  --bg-input: #1d1428;
+  --text-primary: #f5f0ff;
+  --text-muted: #b4a2cc;
+  --border-color: #3e2b54;
+  --sheet-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+html.theme-nordic {
+  --bg-app: #e8eef5;
+  --bg-surface: #f4f7fb;
+  --bg-sheet: #ffffff;
+  --bg-subpanel: #edf2f8;
+  --bg-segmented: #dfe7f0;
+  --bg-input: #ffffff;
+  --text-primary: #0f172a;
+  --text-muted: #526277;
+  --border-color: #cdd8e6;
+  --sheet-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
+}
+html.theme-sage {
+  --bg-app: #e8f0eb;
+  --bg-surface: #f3f8f5;
+  --bg-sheet: #fcfefd;
+  --bg-subpanel: #eaf2ed;
+  --bg-segmented: #dce7e0;
+  --bg-input: #ffffff;
+  --text-primary: #14261c;
+  --text-muted: #4c6657;
+  --border-color: #c8dad0;
+  --sheet-shadow: 0 2px 12px rgba(20, 38, 28, 0.05);
+}
+html.theme-sand {
+  --bg-app: #f5ebd8;
+  --bg-surface: #fbf5e9;
+  --bg-sheet: #fffcf5;
+  --bg-subpanel: #f2e6cf;
+  --bg-segmented: #e9d9bd;
+  --bg-input: #ffffff;
+  --text-primary: #292014;
+  --text-muted: #72614b;
+  --border-color: #dfd0b4;
+  --sheet-shadow: 0 2px 12px rgba(41, 32, 20, 0.06);
+}
+html.theme-lavender {
+  --bg-app: #efeaf7;
+  --bg-surface: #f7f4fc;
+  --bg-sheet: #fdfcff;
+  --bg-subpanel: #ece6f7;
+  --bg-segmented: #e1d8f0;
+  --bg-input: #ffffff;
+  --text-primary: #1f172d;
+  --text-muted: #64577a;
+  --border-color: #d6cbe8;
+  --sheet-shadow: 0 2px 12px rgba(31, 23, 45, 0.05);
+}
+html.theme-rosewood {
+  --bg-app: #f6eaec;
+  --bg-surface: #fcf4f5;
+  --bg-sheet: #fffcfd;
+  --bg-subpanel: #f4e4e7;
+  --bg-segmented: #ead5d9;
+  --bg-input: #ffffff;
+  --text-primary: #2b171b;
+  --text-muted: #77555d;
+  --border-color: #e3c8ce;
+  --sheet-shadow: 0 2px 12px rgba(43, 23, 27, 0.05);
+}
+
+/* 10+ FORMATOS DE HOJA (aplicados a las hojas .studio-sheet en el área principal) */
+html.sheet-notebook main .studio-sheet,
+html.sheet-notebook #fullscreenSheetViewport {
+  background-color: #fffef9 !important;
+  color: #1e293b !important;
+  border-color: #cbd5e1 !important;
+  background-image:
+    linear-gradient(90deg, transparent 2.4rem, rgba(239, 68, 68, 0.35) 2.4rem, rgba(239, 68, 68, 0.35) 2.52rem, transparent 2.52rem),
+    repeating-linear-gradient(to bottom, transparent 0, transparent 27px, rgba(59, 130, 246, 0.16) 27px, rgba(59, 130, 246, 0.16) 28px) !important;
+}
+html.sheet-notebook main .studio-sheet .studio-muted { color: #526277 !important; }
+
+html.sheet-carbon main .studio-sheet,
+html.sheet-carbon #fullscreenSheetViewport {
+  background-color: #1b1c1f !important;
+  color: #f4f4f5 !important;
+  border-color: #32343a !important;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45) !important;
+}
+html.sheet-carbon main .studio-sheet .studio-muted { color: #a1a1aa !important; }
+
+html.sheet-cream main .studio-sheet,
+html.sheet-cream #fullscreenSheetViewport {
+  background-color: #fdf8ec !important;
+  color: #27211a !important;
+  border-color: #e5dac2 !important;
+}
+html.sheet-cream main .studio-sheet .studio-muted { color: #6e6253 !important; }
+
+html.sheet-parchment main .studio-sheet,
+html.sheet-parchment #fullscreenSheetViewport {
+  background-color: #f3e6cc !important;
+  color: #2f2316 !important;
+  border-color: #d6be96 !important;
+  background-image: radial-gradient(circle at 20% 20%, rgba(255,255,255,0.35), transparent 60%), radial-gradient(circle at 85% 80%, rgba(168,125,68,0.12), transparent 55%) !important;
+}
+html.sheet-parchment main .studio-sheet .studio-muted { color: #6e573b !important; }
+
+html.sheet-grid main .studio-sheet,
+html.sheet-grid #fullscreenSheetViewport {
+  background-color: #fbfdff !important;
+  color: #1e293b !important;
+  border-color: #cbd5e1 !important;
+  background-image:
+    linear-gradient(to right, rgba(100, 116, 139, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(100, 116, 139, 0.12) 1px, transparent 1px) !important;
+  background-size: 20px 20px !important;
+}
+html.sheet-grid main .studio-sheet .studio-muted { color: #526277 !important; }
+
+html.sheet-staff main .studio-sheet,
+html.sheet-staff #fullscreenSheetViewport {
+  background-color: #fffef9 !important;
+  color: #1c1917 !important;
+  border-color: #dfd8ca !important;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0, transparent 10px,
+    rgba(28, 25, 23, 0.08) 10px, rgba(28, 25, 23, 0.08) 11px,
+    transparent 11px, transparent 16px,
+    rgba(28, 25, 23, 0.08) 16px, rgba(28, 25, 23, 0.08) 17px,
+    transparent 17px, transparent 22px,
+    rgba(28, 25, 23, 0.08) 22px, rgba(28, 25, 23, 0.08) 23px,
+    transparent 23px, transparent 28px,
+    rgba(28, 25, 23, 0.08) 28px, rgba(28, 25, 23, 0.08) 29px,
+    transparent 29px, transparent 34px,
+    rgba(28, 25, 23, 0.08) 34px, rgba(28, 25, 23, 0.08) 35px,
+    transparent 35px, transparent 62px
+  ) !important;
+}
+html.sheet-staff main .studio-sheet .studio-muted { color: #6b635b !important; }
+
+html.sheet-chalkboard main .studio-sheet,
+html.sheet-chalkboard #fullscreenSheetViewport {
+  background-color: #162b22 !important;
+  color: #f1f5f2 !important;
+  border-color: #284b3c !important;
+}
+html.sheet-chalkboard main .studio-sheet .studio-muted { color: #9fc2b3 !important; }
+
+html.sheet-blueprint main .studio-sheet,
+html.sheet-blueprint #fullscreenSheetViewport {
+  background-color: #0d2542 !important;
+  color: #e6f2ff !important;
+  border-color: #1e4b7a !important;
+  background-image:
+    linear-gradient(to right, rgba(125, 211, 252, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(125, 211, 252, 0.14) 1px, transparent 1px) !important;
+  background-size: 22px 22px !important;
+}
+html.sheet-blueprint main .studio-sheet .studio-muted { color: #93c5fd !important; }
+
+html.sheet-kraft main .studio-sheet,
+html.sheet-kraft #fullscreenSheetViewport {
+  background-color: #e6d3b3 !important;
+  color: #2b2116 !important;
+  border-color: #c8ae82 !important;
+}
+html.sheet-kraft main .studio-sheet .studio-muted { color: #5f4b34 !important; }
+
+html.sheet-minimal main .studio-sheet,
+html.sheet-minimal #fullscreenSheetViewport {
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Tarjetas de vista previa para Fondos y Formatos de Hoja */
+.preview-choice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.45rem;
+  border-radius: 0.75rem;
+  border: 2px solid var(--border-color);
+  background-color: var(--bg-subpanel);
+  text-align: left;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+.preview-choice-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+.preview-choice-card.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.preview-mini-box {
+  height: 2.85rem;
+  width: 100%;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 0.3rem;
+  position: relative;
+}
+.preview-mini-bar {
+  height: 0.35rem;
+  width: 55%;
+  border-radius: 999px;
+}
+.preview-mini-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+}
+.preview-mini-line {
+  height: 0.22rem;
+  border-radius: 999px;
+  opacity: 0.55;
+}
+.grid-cols-2-sm-3 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+@media (min-width: 640px) {
+  .grid-cols-2-sm-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ==========================================================================
+   7. MEJORAS DE ACORDES: BARRITA ACORDES, CARPETAS CON COLOR, TÍTULO ADAPTATIVO
+   ========================================================================== */
+.song-title-responsive {
+  font-size: clamp(1.05rem, 1.8vw, 1.5rem);
+  line-height: 1.2;
+}
+.song-title-responsive.is-long-title {
+  font-size: clamp(0.95rem, 1.35vw, 1.2rem);
+}
+
+/* Barrita Acordes: 1 sola fila fija de acordes arriba; colapsa si tiene 0 acordes */
+/* Barrita Acordes / Colocador visual estilo Piano Acordes (1 sola línea fija arriba; colapsa si 0 acordes) */
+#editorContentTextarea {
+  white-space: pre;
+  overflow-x: auto;
+  font-variant-ligatures: none;
+  tab-size: 4;
+}
+.max-h-64 { max-height: 16rem; }
+.w-24 { width: 6rem; }
+.placer-canvas {
+  background-color: var(--bg-sheet);
+  border-color: var(--border-subtle);
+  max-height: 17rem;
+  overflow-y: auto;
+}
+.placer-row {
+  position: relative;
+  user-select: none;
+  padding: 0.45rem 0.75rem 0.55rem;
+  border-radius: 0.6rem;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-subpanel);
+  cursor: text;
+  overflow-x: auto;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+.placer-row:hover {
+  background-color: var(--accent-soft);
+  border-color: var(--accent);
+}
+.placer-chord-track {
+  position: relative;
+  height: 1.55rem;
+  line-height: 1.55rem;
+  white-space: pre;
+  font-variant-ligatures: none;
+}
+.placer-chord-btn {
+  position: absolute;
+  top: 0.05rem;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 800;
+  line-height: 1.35rem;
+  color: var(--chord-color, var(--accent));
+  background: var(--accent-soft);
+  border: none;
+  padding: 0 0.3rem;
+  border-radius: 0.25rem;
+  cursor: pointer;
+  white-space: pre;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+.placer-chord-btn:hover {
+  color: #ffffff;
+  background-color: #dc2626;
+  text-decoration: line-through;
+}
+.placer-lyric-track {
+  position: relative;
+  white-space: pre;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.5rem;
+  font-variant-ligatures: none;
+}
+.placer-cursor-bar {
+  position: absolute;
+  top: 0.4rem;
+  bottom: 0.45rem;
+  z-index: 15;
+  pointer-events: none;
+}
+.placer-cursor-badge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translateX(-50%);
+  padding: 0.1rem 0.42rem;
+  border-radius: 0.3rem;
+  background-color: var(--accent);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+.placer-cursor-line {
+  position: absolute;
+  top: 1.5rem;
+  height: 1.55rem;
+  left: 0;
+  width: 2px;
+  transform: translateX(-50%);
+  background-color: var(--text-main);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.folder-color-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* Partituras: Pantalla completa con mini menú derecho, acordes arrastrables y OMR */
+.score-fs-minimenu {
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  opacity: 0.94;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.score-fs-minimenu:hover {
+  opacity: 1;
+}
+.score-annotation-badge.is-draggable {
+  cursor: grab;
+  touch-action: none;
+}
+.score-annotation-badge.is-draggable:active {
+  cursor: grabbing;
+  transform: translate(-50%, -50%) scale(1.06);
+}
+.omr-measure-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+.omr-measure-chip:hover {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+}
+.omr-measure-chip.is-playing {
+  background-color: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+  transform: scale(1.07);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+}
+.omr-chat-msg-user {
+  align-self: flex-end;
+  background-color: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 0.65rem;
+  padding: 0.3rem 0.55rem;
+}
+.omr-chat-msg-ai {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.65rem;
+  padding: 0.3rem 0.55rem;
+}
+
+/* ==========================================================================
+   VISOR DE PARTITURAS RESPONSIVO (AJUSTE COMPLETO A PANTALLA EN PC/TABLET/MÓVIL)
+   ========================================================================== */
+#scoreStageWrapper {
+  width: 100%;
+  max-width: 100%;
+  min-height: 55vh;
+  max-height: calc(100dvh - 210px);
+  overflow: auto;
+  text-align: center;
+  padding: 0.75rem;
+}
+#scoreCanvasStage {
+  display: inline-block;
+  position: relative;
+  margin: 0 auto;
+  vertical-align: top;
+  max-width: 100%;
+}
+#scoreCanvasStage.is-zoomed {
+  max-width: none;
+}
+#scorePageImage {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: calc(100dvh - 240px);
+  margin: 0 auto;
+  object-fit: contain;
+}
+#scoreCanvasStage.is-zoomed #scorePageImage {
+  max-width: none;
+  max-height: none;
+}
+
+/* Pantalla completa de Partituras + Mini menú fijo a la derecha */
+#scoreFullscreenOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background-color: rgba(15, 23, 42, 0.94);
+  overflow: hidden;
+}
+#scoreFsCanvasWrap {
+  width: 100vw;
+  height: 100dvh;
+  overflow: auto;
+  padding: 12px 76px 12px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+#scoreFsCanvasWrap.is-zoomed {
+  display: block;
+  text-align: center;
+}
+#scoreFsStage {
+  display: inline-block;
+  position: relative;
+  margin: auto;
+  background: #ffffff;
+  border-radius: 0.5rem;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+#scoreFsImage {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: calc(100vw - 96px);
+  max-height: calc(100dvh - 28px);
+  object-fit: contain;
+}
+#scoreFsStage.is-zoomed #scoreFsImage {
+  max-width: none;
+  max-height: none;
+}
+#scoreFsMiniMenu {
+  position: fixed;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 110;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 1rem;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+}
+
+.bg-red-600 { background-color: #dc2626; }
+.hover\:bg-red-700:hover { background-color: #b91c1c; }
+[data-action="close-score-fullscreen"] {
+  background-color: #dc2626 !important;
+  color: #ffffff !important;
+  border: 1px solid #b91c1c !important;
+  font-size: 0.9rem !important;
+  font-weight: 800 !important;
+  line-height: 1 !important;
+}
+[data-action="close-score-fullscreen"]:hover {
+  background-color: #b91c1c !important;
+}
+
+/* ==========================================================================
+   LETRAS: VISOR Y MODO PROYECCIÓN POR ESTROFAS
+   ========================================================================== */
+.lyric-sheet-content {
+  font-size: 18px;
+  line-height: 1.6;
+}
+.lyric-section-badge {
+  display: inline-block;
+  margin-top: 0.75rem;
+  margin-bottom: 0.35rem;
+  padding: 0.12rem 0.55rem;
+  border-radius: 0.4rem;
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+#lyricProjectionOverlay:not(.hidden) {
+  position: fixed;
+  inset: 0;
+  z-index: 105;
+  display: flex;
+  flex-direction: column;
+  background-color: #090d16;
+  color: #f8fafc;
+}
+#lyricProjectionOverlay.is-light-proj {
+  background-color: #fffdf8;
+  color: #1c1917;
+}
+#lyricProjectionOverlay.is-light-proj #lyricProjTopBar,
+#lyricProjectionOverlay.is-light-proj #lyricProjBottomBar {
+  border-color: rgba(28, 25, 23, 0.14);
+}
+[data-action="close-lyric-projection"] {
+  background-color: #dc2626 !important;
+  color: #ffffff !important;
+  border: 1px solid #b91c1c !important;
+}
+[data-action="close-lyric-projection"]:hover {
+  background-color: #b91c1c !important;
+}
+.lyric-proj-pill {
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  cursor: pointer;
+}
+.lyric-proj-pill.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+#lyricProjectionOverlay.is-light-proj .lyric-proj-pill:not(.is-active) {
+  border-color: rgba(28, 25, 23, 0.2);
+  background: rgba(28, 25, 23, 0.05);
 }

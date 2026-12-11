@@ -6,9 +6,10 @@
  */
 
 export const GEMINI_MODELS_FALLBACK = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
   'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
-  'gemini-2.0-flash'
+  'gemini-2.5-flash-lite'
 ];
 
 const PITCH_NAMES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -680,4 +681,142 @@ export function buildHarmonicAnalysisSummary({
     notes,
     chordSheetText
   };
+}
+
+
+// ==========================================================================
+// UNIFICACIÓN PIANO ACORDES: CACHÉ SHA-256, 12 CORRECCIONES ARMÓNICAS Y PLAY A TIEMPO
+// ==========================================================================
+export const OMR_CACHE_PREFIX = 'atril_omr_sha256_v2_';
+export const HARMONIC_CORRECTIONS_KEY = 'atril_harmonic_corrections_v1';
+
+export const REFERENCE_HYMNS_LEARNING = [
+  { id: 'ref-101', title: '101. ¡El Vive!', key: 'Ab', timeSignature: '6/8', bpm: 78 },
+  { id: 'ref-48', title: '48. Te Mereces Toda Gloria', key: 'C', timeSignature: '6/4', bpm: 72 }
+];
+
+export const DEFAULT_HARMONIC_CORRECTIONS = [
+  { id: 'hc-1', from: 'B#', to: 'C', reason: 'Enarmónico estándar en teclado' },
+  { id: 'hc-2', from: 'E#', to: 'F', reason: 'Enarmónico estándar en teclado' },
+  { id: 'hc-3', from: 'Cb', to: 'B', reason: 'Enarmónico estándar en teclado' },
+  { id: 'hc-4', from: 'Fb', to: 'E', reason: 'Enarmónico estándar en teclado' },
+  { id: 'hc-5', from: 'Cbm', to: 'Bm', reason: 'Menor enarmónico legible' },
+  { id: 'hc-6', from: 'E#m', to: 'Fm', reason: 'Menor enarmónico legible' },
+  { id: 'hc-7', from: 'G#maj7', to: 'Abmaj7', reason: 'Tonalidad bemol habitual en himnarios' },
+  { id: 'hc-8', from: 'D#maj7', to: 'Ebmaj7', reason: 'Tonalidad bemol habitual en himnarios' },
+  { id: 'hc-9', from: 'A#7', to: 'Bb7', reason: 'Dominante bemol en teclado' },
+  { id: 'hc-10', from: 'D#7', to: 'Eb7', reason: 'Dominante bemol en teclado' },
+  { id: 'hc-11', from: 'G#7', to: 'Ab7', reason: 'Dominante bemol en teclado' },
+  { id: 'hc-12', from: 'F7/C', to: 'F7/C', reason: 'Segunda inversión cadencial preservada' }
+];
+
+export function loadHarmonicCorrections() {
+  try {
+    const raw = localStorage.getItem(HARMONIC_CORRECTIONS_KEY);
+    if (!raw) return [...DEFAULT_HARMONIC_CORRECTIONS];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.length) return [...DEFAULT_HARMONIC_CORRECTIONS];
+    return parsed;
+  } catch {
+    return [...DEFAULT_HARMONIC_CORRECTIONS];
+  }
+}
+
+export function saveHarmonicCorrection(fromChord, toChord, reason = 'Corrección manual en teclado') {
+  const from = String(fromChord || '').trim();
+  const to = String(toChord || '').trim();
+  if (!from || !to) return loadHarmonicCorrections();
+  const list = loadHarmonicCorrections();
+  const idx = list.findIndex((item) => item.from.toLowerCase() === from.toLowerCase());
+  const entry = { id: idx >= 0 ? list[idx].id : `hc-${Date.now()}`, from, to, reason };
+  if (idx >= 0) list[idx] = entry;
+  else list.push(entry);
+  try {
+    localStorage.setItem(HARMONIC_CORRECTIONS_KEY, JSON.stringify(list));
+  } catch {
+    // ignore quota errors
+  }
+  return list;
+}
+
+export function applyHarmonicCorrectionsToChord(chordText, corrections = loadHarmonicCorrections()) {
+  const raw = String(chordText || '').trim();
+  if (!raw) return raw;
+  const exact = corrections.find((c) => c.from.toLowerCase() === raw.toLowerCase());
+  if (exact) return exact.to;
+  for (const c of corrections) {
+    if (c.from !== c.to && raw.startsWith(c.from) && (raw.length === c.from.length || /^[/m0-9a-z]/i.test(raw[c.from.length]))) {
+      if (c.from.length <= 2 && /^[#b]/.test(raw[c.from.length] || '')) continue;
+      return c.to + raw.slice(c.from.length);
+    }
+  }
+  return raw;
+}
+
+export async function computeSha256Hex(arrayBuffer) {
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle && arrayBuffer) {
+      const digest = await crypto.subtle.digest('SHA-256', arrayBuffer);
+      return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch {
+    // fallback below
+  }
+  const bytes = new Uint8Array(arrayBuffer || new ArrayBuffer(0));
+  let h = 2166136261;
+  for (let i = 0; i < bytes.length; i += Math.max(1, Math.floor(bytes.length / 2048))) {
+    h ^= bytes[i];
+    h = Math.imul(h, 16777619);
+  }
+  return `fnv-${(h >>> 0).toString(16)}-${bytes.length}`;
+}
+
+export function parseTimeSignatureInfo(timeSignature = '4/4') {
+  const m = String(timeSignature || '4/4').trim().match(/^(\d+)\s*\/\s*(\d+)$/);
+  const num = m ? Math.max(1, Math.min(12, Number(m[1]))) : 4;
+  const den = m ? Math.max(2, Math.min(16, Number(m[2]))) : 4;
+  const isCompound = den === 8 && num % 3 === 0 && num >= 6;
+  const beatsPerMeasure = isCompound ? num / 3 : num;
+  return { raw: `${num}/${den}`, num, den, isCompound, beatsPerMeasure };
+}
+
+export function buildTimedPlaybackEvents(measures = [], timeSignature = '4/4', bpm = 80) {
+  const ts = parseTimeSignatureInfo(timeSignature);
+  const safeBpm = Math.max(36, Math.min(220, Number(bpm) || 80));
+  const beatSec = 60 / safeBpm;
+  const measureSec = beatSec * ts.beatsPerMeasure;
+  const events = [];
+  let t = 0;
+
+  measures.forEach((m, mIdx) => {
+    const chordList = Array.isArray(m.chords) && m.chords.length
+      ? m.chords
+      : (m.chord ? [m.chord] : []);
+    if (!chordList.length) {
+      t += measureSec;
+      return;
+    }
+    const perChordSec = (Number(m.beats) > 0 ? Number(m.beats) * beatSec : measureSec) / chordList.length;
+    chordList.forEach((ch, cIdx) => {
+      const chordName = typeof ch === 'string' ? ch : (ch.chord || '');
+      if (!chordName) return;
+      const beatsForThis = typeof ch === 'object' && Number(ch.beats) > 0
+        ? Number(ch.beats)
+        : Number((perChordSec / beatSec).toFixed(2));
+      const durSec = Math.max(0.25, beatsForThis * beatSec);
+      events.push({
+        index: events.length,
+        measureNumber: m.number || mIdx + 1,
+        chord: chordName,
+        startSec: t,
+        durationSec: durSec,
+        beats: beatsForThis,
+        beatInMeasure: cIdx + 1,
+        totalInMeasure: chordList.length,
+        timeSignature: ts.raw
+      });
+      t += durSec;
+    });
+  });
+  return { events, totalDurationSec: t, bpm: safeBpm, timeSignature: ts.raw, beatsPerMeasure: ts.beatsPerMeasure };
 }
