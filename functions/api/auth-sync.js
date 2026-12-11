@@ -29,6 +29,45 @@ function getCreds(request, env) {
   return { url, key, configured: Boolean(url && key), source: hdrUrl ? 'custom' : (envUrl ? 'cloudflare' : 'none') };
 }
 
+async function refreshSupabaseSession(creds, baseHeaders, refreshToken) {
+  const rt = String(refreshToken || '').trim();
+  if (!rt) return null;
+  try {
+    const resp = await fetch(`${creds.url}/auth/v1/token?grant_type=refresh_token`, {
+      method: 'POST',
+      headers: baseHeaders,
+      body: JSON.stringify({ refresh_token: rt })
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json().catch(() => null);
+    if (data?.access_token) {
+      return { accessToken: data.access_token, refreshToken: data.refresh_token || rt };
+    }
+  } catch {}
+  return null;
+}
+
+async function fetchAtrilBackupWithRetry(creds, baseHeaders, body, url, initBuilder) {
+  const initialBearer = String(body.accessToken || '').trim() || creds.key;
+  let refreshed = null;
+  let resp = await fetch(url, initBuilder(initialBearer));
+
+  if (resp.status === 401) {
+    if (body.refreshToken) {
+      const nextSession = await refreshSupabaseSession(creds, baseHeaders, body.refreshToken);
+      if (nextSession?.accessToken) {
+        refreshed = nextSession;
+        resp = await fetch(url, initBuilder(nextSession.accessToken));
+      }
+    }
+    if (!resp.ok && initialBearer !== creds.key) {
+      resp = await fetch(url, initBuilder(creds.key));
+    }
+  }
+
+  return { resp, refreshed };
+}
+
 export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -132,7 +171,8 @@ export async function onRequestPost(context) {
     }
 
     if (action === 'recover') {
-      const resp = await fetch(`${creds.url}/auth/v1/recover`, {
+      const rUrl = body.redirectTo ? `?redirect_to=${encodeURIComponent(String(body.redirectTo))}` : '';
+      const resp = await fetch(`${creds.url}/auth/v1/recover${rUrl}`, {
         method: 'POST',
         headers: baseHeaders,
         body: JSON.stringify({
@@ -165,33 +205,50 @@ export async function onRequestPost(context) {
     if (action === 'push') {
       const rowId = String(body.rowId || '').trim();
       if (!rowId) return jsonResponse({ ok: false, error: 'Falta identificador de respaldo.' }, 400);
-      const authBearer = String(body.accessToken || '').trim() || creds.key;
       const updatedAt = new Date().toISOString();
-      const resp = await fetch(`${creds.url}/rest/v1/atril_backups`, {
-        method: 'POST',
-        headers: {
-          ...baseHeaders,
-          Authorization: `Bearer ${authBearer}`,
-          Prefer: 'resolution=merge-duplicates'
-        },
-        body: JSON.stringify({ id: rowId, updated_at: updatedAt, payload: body.payload || {} })
-      });
+      const { resp, refreshed } = await fetchAtrilBackupWithRetry(
+        creds,
+        baseHeaders,
+        body,
+        `${creds.url}/rest/v1/atril_backups`,
+        (bearer) => ({
+          method: 'POST',
+          headers: {
+            ...baseHeaders,
+            Authorization: `Bearer ${bearer}`,
+            Prefer: 'resolution=merge-duplicates'
+          },
+          body: JSON.stringify({ id: rowId, updated_at: updatedAt, payload: body.payload || {} })
+        })
+      );
       if (!resp.ok) {
-        return jsonResponse({ ok: false, error: `Error al sincronizar (HTTP ${resp.status})` }, 502);
+        const errData = await resp.json().catch(() => ({}));
+        const detail = errData.message || errData.error || errData.msg || '';
+        return jsonResponse({ ok: false, error: `Error al sincronizar (HTTP ${resp.status})${detail ? `: ${detail}` : ''}` }, 502);
       }
-      return jsonResponse({ ok: true, updatedAt });
+      return jsonResponse({
+        ok: true,
+        updatedAt,
+        ...(refreshed ? { newAccessToken: refreshed.accessToken, newRefreshToken: refreshed.refreshToken } : {})
+      });
     }
 
     if (action === 'pull') {
       const rowId = String(body.rowId || '').trim();
       if (!rowId) return jsonResponse({ ok: false, error: 'Falta identificador de respaldo.' }, 400);
-      const authBearer = String(body.accessToken || '').trim() || creds.key;
-      const resp = await fetch(
+      const { resp, refreshed } = await fetchAtrilBackupWithRetry(
+        creds,
+        baseHeaders,
+        body,
         `${creds.url}/rest/v1/atril_backups?id=eq.${encodeURIComponent(rowId)}&select=payload,updated_at`,
-        { headers: { apikey: creds.key, Authorization: `Bearer ${authBearer}` } }
+        (bearer) => ({
+          headers: { apikey: creds.key, Authorization: `Bearer ${bearer}` }
+        })
       );
       if (!resp.ok) {
-        return jsonResponse({ ok: false, error: `Error al descargar (HTTP ${resp.status})` }, 502);
+        const errData = await resp.json().catch(() => ({}));
+        const detail = errData.message || errData.error || errData.msg || '';
+        return jsonResponse({ ok: false, error: `Error al descargar (HTTP ${resp.status})${detail ? `: ${detail}` : ''}` }, 502);
       }
       const rows = await resp.json().catch(() => []);
       const row = Array.isArray(rows) ? rows[0] : null;
@@ -199,7 +256,8 @@ export async function onRequestPost(context) {
         ok: true,
         found: Boolean(row?.payload),
         updatedAt: row?.updated_at || null,
-        payload: row?.payload || null
+        payload: row?.payload || null,
+        ...(refreshed ? { newAccessToken: refreshed.accessToken, newRefreshToken: refreshed.refreshToken } : {})
       });
     }
 
