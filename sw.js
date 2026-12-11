@@ -6,9 +6,15 @@
  * - Estrategia Cache-First con actualización en segundo plano para íconos, fuentes y recursos estáticos.
  */
 
-const CACHE_VERSION = 'atril-digital-v1.4.0';
+const CACHE_VERSION = 'atril-digital-v1.5.0';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 const APP_SHELL = [
   './',

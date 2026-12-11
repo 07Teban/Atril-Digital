@@ -189,16 +189,24 @@ export function formatNote(semitone, notation = 'american', preferFlats = false)
 }
 
 /**
- * Transpone un acorde N semitonos y lo devuelve en la notación elegida.
+ * Transpone un acorde N semitonos y lo devuelve en la notación y preferencia de enarmonía elegidas.
+ * @param {string} accidentalPref - 'auto' | 'sharp' | 'flat'
  */
-export function transposeChord(chordToken, semitones = 0, notation = 'american', simplify = false) {
+export function transposeChord(chordToken, semitones = 0, notation = 'american', simplify = false, accidentalPref = 'auto') {
   const parsed = parseChord(chordToken);
   if (!parsed) return chordToken;
 
   const newRootIdx = ((parsed.rootSemitone + semitones) % 12 + 12) % 12;
-  const useFlats = semitones === 0
-    ? parsed.preferFlats
-    : [1, 3, 5, 8, 10].includes(newRootIdx) && parsed.preferFlats;
+  let useFlats = false;
+  if (accidentalPref === 'flat') {
+    useFlats = true;
+  } else if (accidentalPref === 'sharp') {
+    useFlats = false;
+  } else {
+    useFlats = semitones === 0
+      ? parsed.preferFlats
+      : [1, 3, 5, 8, 10].includes(newRootIdx) && parsed.preferFlats;
+  }
 
   const rootStr = formatNote(newRootIdx, notation, useFlats);
   let qualityStr = parsed.quality;
@@ -214,6 +222,78 @@ export function transposeChord(chordToken, semitones = 0, notation = 'american',
   }
 
   return `${rootStr}${qualityStr}${bassStr}`;
+}
+
+/**
+ * Elimina bajos cambiados (/G, /F#) de un texto de cifrado.
+ */
+export function stripSlashBassFromText(text = '') {
+  return String(text || '').replace(/\b([A-G][#b]?(?:m|maj|dim|aug|sus|add|M)?\d*)\/([A-G][#b]?)\b/g, '$1');
+}
+
+/**
+ * Convierte texto entre formato ChordPro ([G]Señor) y líneas de acordes arriba de la letra, o viceversa.
+ */
+export function toggleChordProFormat(content = '') {
+  const text = String(content || '').replace(/\r\n/g, '\n');
+  const hasInlineBrackets = /\[([A-G]|Do|Re|Mi|Fa|Sol|La|Si)[^[\]]{0,12}\]/.test(text);
+
+  if (hasInlineBrackets) {
+    // ChordPro [G] -> Líneas separadas
+    const parsed = parseSongLines(text, 0, 'american', false);
+    const out = [];
+    for (const row of parsed) {
+      if (row.type === 'empty') out.push('');
+      else if (row.type === 'section') out.push(`[${row.text}]`);
+      else if (row.type === 'chords') out.push(row.tokens.map((t) => t.display || t.text).join('').trimEnd());
+      else if (row.type === 'lyrics') out.push(row.text);
+    }
+    return { mode: 'above', text: out.join('\n') };
+  }
+
+  // Líneas separadas -> ChordPro [G]
+  const rawLines = text.split('\n');
+  const out = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i];
+    if (isChordLine(line) && i + 1 < rawLines.length && !isChordLine(rawLines[i + 1]) && rawLines[i + 1].trim()) {
+      const lyric = rawLines[i + 1];
+      const tokens = tokenizeChordLine(line);
+      let cursor = 0;
+      const insertions = [];
+      for (const tok of tokens) {
+        if (tok.isChord) {
+          insertions.push({ pos: cursor, chord: `[${tok.text}]` });
+        }
+        cursor += tok.text.length;
+      }
+      let merged = lyric;
+      for (let j = insertions.length - 1; j >= 0; j--) {
+        const ins = insertions[j];
+        const safePos = Math.min(ins.pos, merged.length);
+        merged = merged.slice(0, safePos) + ins.chord + merged.slice(safePos);
+      }
+      out.push(merged);
+      i++;
+    } else {
+      out.push(line);
+    }
+  }
+  return { mode: 'chordpro', text: out.join('\n') };
+}
+
+/**
+ * Desplaza todos los acordes de cada línea de cifrado N espacios a la izquierda (-1) o derecha (+1).
+ */
+export function nudgeChordsInText(content = '', delta = 1) {
+  const lines = String(content || '').replace(/\r\n/g, '\n').split('\n');
+  return lines.map((line) => {
+    if (!isChordLine(line)) return line;
+    if (delta > 0) return ' '.repeat(delta) + line;
+    const leading = line.match(/^\s*/)?.[0]?.length || 0;
+    const remove = Math.min(leading, Math.abs(delta));
+    return line.slice(remove);
+  }).join('\n');
 }
 
 /**
@@ -275,7 +355,7 @@ export function isChordLine(line) {
  * Convierte formato ChordPro (ej: "Sublime [G]gracia del [C]Señor") a dos líneas alineadas (acordes sobre letra),
  * o procesa líneas mixtas y las estructura para el visor.
  */
-export function parseSongLines(content = '', semitones = 0, notation = 'american', simplify = false) {
+export function parseSongLines(content = '', semitones = 0, notation = 'american', simplify = false, accidentalPref = 'auto') {
   const rawLines = String(content || '').replace(/\r\n/g, '\n').split('\n');
   const structured = [];
 
@@ -322,7 +402,7 @@ export function parseSongLines(content = '', semitones = 0, notation = 'american
         while (chordRow.length < lyricRow.length) chordRow += ' ';
         const rawChord = match[1].trim();
         const parsed = parseChord(rawChord);
-        const transposed = parsed ? transposeChord(rawChord, semitones, notation, simplify) : rawChord;
+        const transposed = parsed ? transposeChord(rawChord, semitones, notation, simplify, accidentalPref) : rawChord;
         const col = chordRow.length;
         chordRow += transposed + ' ';
         if (parsed) {
@@ -349,7 +429,7 @@ export function parseSongLines(content = '', semitones = 0, notation = 'american
     if (isChordLine(line)) {
       const transposedTokens = tokenizeChordLine(line).map((part) => {
         if (!part.isChord) return part;
-        const nextChord = transposeChord(part.text, semitones, notation, simplify);
+        const nextChord = transposeChord(part.text, semitones, notation, simplify, accidentalPref);
         return {
           ...part,
           display: nextChord
@@ -395,8 +475,8 @@ export function tokenizeChordLine(line) {
 /**
  * Extrae todos los acordes únicos (ya transpuestos y formateados) presentes en una canción.
  */
-export function extractUniqueChords(content = '', semitones = 0, notation = 'american', simplify = false) {
-  const lines = parseSongLines(content, semitones, notation, simplify);
+export function extractUniqueChords(content = '', semitones = 0, notation = 'american', simplify = false, accidentalPref = 'auto') {
+  const lines = parseSongLines(content, semitones, notation, simplify, accidentalPref);
   const seen = new Set();
   const list = [];
   for (const row of lines) {
