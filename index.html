@@ -576,7 +576,7 @@
             <h1 id="printSongTitle" class="text-2xl font-bold"></h1>
             <p id="printSongMeta" class="text-sm"></p>
           </header>
-          <div id="songSheetBody" class="song-sheet-content font-mono overflow-x-auto"></div>
+          <div id="songSheetBody" class="song-sheet-content font-mono max-w-full overflow-x-hidden"></div>
         </article>
 
         <!-- Nota privada del músico por canción (vinculada a la cuenta) -->
@@ -607,7 +607,7 @@
               <p id="scoreViewerMeta" class="text-xs studio-muted mt-0.5">Almacenamiento ligero comprimido en IndexedDB</p>
             </div>
 
-            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+            <div id="scoreHeaderActions" class="flex flex-wrap items-center gap-1.5 shrink-0">
               <button id="scoreFavBtn" type="button" data-action="toggle-score-favorite" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border text-base studio-btn" title="Favorita">♡</button>
 
               <select id="scoreFolderQuickSelect" aria-label="Carpeta de la partitura" data-stage-hide="true" class="h-9 rounded-xl border px-2.5 text-xs studio-input">
@@ -631,7 +631,7 @@
 
           <!-- Fila 2: Acciones principales de Partituras (Pantalla completa, Lector OMR, Subir, A Acordes) -->
           <div class="flex flex-wrap items-center gap-2 pt-2 border-t">
-            <button type="button" data-action="open-score-fullscreen" class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-emerald-700 px-3 text-xs font-semibold text-white hover:bg-emerald-800 transition" title="Ver PDF a pantalla completa">
+            <button id="scoreFullscreenBtn" type="button" data-action="open-score-fullscreen" class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-emerald-700 px-3 text-xs font-semibold text-white hover:bg-emerald-800 transition" title="Ver PDF a pantalla completa">
               <i data-lucide="maximize-2" class="h-3.5 w-3.5"></i>
               <span>Pantalla completa</span>
             </button>
@@ -646,7 +646,7 @@
               <span>Subir PDF/Foto</span>
             </button>
 
-            <button type="button" data-action="score-extract-to-chords" data-stage-hide="true" class="inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold studio-btn" title="Enviar armonía/anotaciones a Acordes">
+            <button id="scoreExtractChordsBtn" type="button" data-action="score-extract-to-chords" data-stage-hide="true" class="inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold studio-btn" title="Enviar armonía/anotaciones a Acordes">
               <i data-lucide="piano" class="h-3.5 w-3.5"></i>
               <span>A Acordes</span>
             </button>
@@ -747,7 +747,7 @@
       <!-- ========================================================= -->
       <!-- VISTA 4: ALMACÉN DE LETRAS                                -->
       <!-- ========================================================= -->
-      <section id="lyricsView" class="hidden w-full min-w-0 max-w-full p-3 sm:p-6 space-y-4 pb-20 lg:pb-6">
+      <section id="lyricsView" class="hidden w-full min-w-0 max-w-full overflow-x-hidden p-3 sm:p-6 space-y-4 pb-20 lg:pb-6">
         <!-- Banner de Medley activo de Letras -->
         <div id="lyricMedleyBanner" class="hidden studio-sheet rounded-2xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs no-print">
           <div class="flex items-center gap-2 min-w-0">
@@ -866,7 +866,7 @@
         </div>
 
         <article class="studio-sheet rounded-2xl border p-5 sm:p-8 shadow-xs min-h-[52vh]">
-          <div id="lyricSheetBody" class="lyric-sheet-content whitespace-pre-wrap font-sans"></div>
+          <div id="lyricSheetBody" class="lyric-sheet-content max-w-full break-words whitespace-pre-wrap font-sans"></div>
         </article>
       </section>
 
@@ -913,7 +913,7 @@
       </div>
     </div>
     <div id="fullscreenSheetViewport" class="flex-1 overflow-y-auto p-6 sm:p-10">
-      <div id="fullscreenSheetBody" class="song-sheet-content font-mono mx-auto max-w-4xl"></div>
+      <div id="fullscreenSheetBody" class="song-sheet-content font-mono mx-auto max-w-4xl max-w-full overflow-x-hidden"></div>
     </div>
   </div>
 
@@ -1298,10 +1298,10 @@
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <label class="inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer studio-btn">
+        <label class="relative inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer studio-btn focus-within:ring-2 focus-within:ring-emerald-500">
           <i data-lucide="image-plus" class="h-4 w-4"></i>
           <span id="ocrFileNameLabel">Elegir foto de hoja / cancionero</span>
-          <input id="ocrImageInput" type="file" accept="image/*" class="hidden" />
+          <input id="ocrImageInput" type="file" accept="image/*" class="sr-only" />
         </label>
         <button id="runOcrBtn" type="button" data-action="execute-ocr" class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white">
           <i data-lucide="scan-line" class="h-4 w-4"></i>
@@ -1313,8 +1313,8 @@
       <textarea id="ocrResultTextarea" rows="9" placeholder="El texto reconocido aparecerá aquí..." class="w-full rounded-xl border p-3 font-mono text-xs studio-input"></textarea>
 
       <div class="flex flex-wrap justify-end gap-2 pt-2 border-t">
-        <button type="button" data-action="save-ocr-as-lyric" class="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700">Guardar en Letras</button>
-        <button type="button" data-action="save-ocr-as-song" class="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white">Guardar en Acordes</button>
+        <button id="saveOcrLyricBtn" type="button" data-action="save-ocr-as-lyric" class="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700">Guardar en Letras</button>
+        <button id="saveOcrSongBtn" type="button" data-action="save-ocr-as-song" class="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white">Guardar en Acordes</button>
       </div>
     </div>
   </div>

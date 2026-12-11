@@ -687,6 +687,20 @@ function openModalById(id) {
   if (!el) return;
   el.classList.remove('hidden');
   el.classList.add('flex');
+  if (id === 'ocrModal') syncOcrSaveButtons();
+}
+
+function syncMobileSidebarInert() {
+  const sidebar = document.getElementById('appSidebar');
+  if (!sidebar) return;
+  const isMobileViewport = window.matchMedia('(max-width: 1023px)').matches;
+  const shouldInert = isMobileViewport && !state.mobileSidebarOpen;
+  sidebar.inert = shouldInert;
+  if (shouldInert) {
+    sidebar.setAttribute('aria-hidden', 'true');
+  } else {
+    sidebar.removeAttribute('aria-hidden');
+  }
 }
 
 function openMobileSidebar() {
@@ -694,12 +708,24 @@ function openMobileSidebar() {
   state.mobileSidebarOpen = true;
   document.getElementById('appSidebar')?.classList.remove('-translate-x-full');
   document.getElementById('mobileSidebarBackdrop')?.classList.remove('hidden');
+  syncMobileSidebarInert();
 }
 
 function closeMobileSidebar() {
+  const sidebar = document.getElementById('appSidebar');
+  const hadFocus = Boolean(sidebar && document.activeElement && sidebar.contains(document.activeElement));
   state.mobileSidebarOpen = false;
-  document.getElementById('appSidebar')?.classList.add('-translate-x-full');
+  sidebar?.classList.add('-translate-x-full');
   document.getElementById('mobileSidebarBackdrop')?.classList.add('hidden');
+  if (hadFocus) {
+    const mobileBtn = document.getElementById('mobileSidebarBtn');
+    if (mobileBtn && !mobileBtn.classList.contains('invisible') && mobileBtn.offsetParent !== null) {
+      mobileBtn.focus();
+    } else {
+      document.activeElement?.blur?.();
+    }
+  }
+  syncMobileSidebarInert();
 }
 
 // ============================================================================
@@ -1457,6 +1483,30 @@ function renderSongViewer() {
     fsBody.style.lineHeight = String(state.lineHeight);
     fsBody.innerHTML = sheetBody.innerHTML;
   }
+
+  requestAnimationFrame(fitSongSheetToViewport);
+}
+
+function fitSongSheetToViewport() {
+  const targets = [document.getElementById('songSheetBody')];
+  const fsOverlay = document.getElementById('fullscreenOverlay');
+  if (fsOverlay && !fsOverlay.classList.contains('hidden')) {
+    targets.push(document.getElementById('fullscreenSheetBody'));
+  }
+  for (const sheet of targets) {
+    if (!sheet || sheet.offsetParent === null) continue;
+    sheet.style.fontSize = `${state.fontSize}px`;
+    sheet.style.overflowX = 'hidden';
+    const available = sheet.clientWidth;
+    const needed = sheet.scrollWidth;
+    if (available > 0 && needed > available) {
+      const fitted = Math.max(10, Math.floor((state.fontSize * (available / needed)) * 10) / 10);
+      sheet.style.fontSize = `${fitted}px`;
+      if (sheet.scrollWidth > sheet.clientWidth) {
+        sheet.style.overflowX = 'auto';
+      }
+    }
+  }
 }
 
 function renderCustomQuickChords() {
@@ -1785,8 +1835,20 @@ async function renderScoreViewer() {
   const keyBadge = document.getElementById('scoreKeyBadge');
   const tsBadge = document.getElementById('scoreTimeSigBadge');
   const srcBadge = document.getElementById('scoreSourceBadge');
+  const headerActions = document.getElementById('scoreHeaderActions');
+  const scoreToolbar = document.getElementById('scoreToolbar');
+  const chordPalette = document.getElementById('scoreChordPalette');
+  const fsBtn = document.getElementById('scoreFullscreenBtn');
+  const extractBtn = document.getElementById('scoreExtractChordsBtn');
+  const setActionDisabled = (el, disabled) => {
+    if (!el) return;
+    el.disabled = disabled;
+    el.classList.toggle('opacity-40', disabled);
+    el.classList.toggle('cursor-not-allowed', disabled);
+  };
 
   if (!score) {
+    state.scoreAnnotateMode = false;
     titleEl.textContent = 'Partituras PDF / WebP';
     titleEl.classList.remove('is-long-title');
     keyBadge?.classList.add('hidden');
@@ -1797,11 +1859,28 @@ async function renderScoreViewer() {
     favBtn.textContent = '♡';
     document.getElementById('scorePageIndicator').textContent = 'Pág 0 / 0';
     document.getElementById('scoreTransposeLabel').textContent = '0 st';
+    headerActions?.classList.add('hidden');
+    headerActions?.querySelectorAll('button, select').forEach((ctrl) => setActionDisabled(ctrl, true));
+    scoreToolbar?.classList.add('hidden');
+    scoreToolbar?.querySelectorAll('button, select').forEach((ctrl) => setActionDisabled(ctrl, true));
+    chordPalette?.classList.add('hidden');
+    chordPalette?.classList.remove('flex');
+    setActionDisabled(fsBtn, true);
+    setActionDisabled(extractBtn, true);
+    revokeCurrentScoreUrls();
+    const imgEl = document.getElementById('scorePageImage');
+    if (imgEl) imgEl.removeAttribute('src');
     emptyState.classList.remove('hidden');
     canvasStage.classList.add('hidden');
     return;
   }
 
+  headerActions?.classList.remove('hidden');
+  headerActions?.querySelectorAll('button, select').forEach((ctrl) => setActionDisabled(ctrl, false));
+  scoreToolbar?.classList.remove('hidden');
+  scoreToolbar?.querySelectorAll('button, select').forEach((ctrl) => setActionDisabled(ctrl, false));
+  setActionDisabled(fsBtn, false);
+  setActionDisabled(extractBtn, false);
   emptyState.classList.add('hidden');
   canvasStage.classList.remove('hidden');
 
@@ -4056,6 +4135,18 @@ async function processIncomingFiles(fileList) {
   if (lastTargetMode) switchMode(lastTargetMode);
 }
 
+function syncOcrSaveButtons() {
+  const ta = document.getElementById('ocrResultTextarea');
+  const hasText = Boolean(ta && ta.value.trim());
+  for (const id of ['saveOcrLyricBtn', 'saveOcrSongBtn']) {
+    const btn = document.getElementById(id);
+    if (!btn) continue;
+    btn.disabled = !hasText;
+    btn.classList.toggle('opacity-40', !hasText);
+    btn.classList.toggle('cursor-not-allowed', !hasText);
+  }
+}
+
 async function executeOcrExtraction() {
   const file = document.getElementById('ocrImageInput').files?.[0] || runtime.pendingOcrFile;
   if (!file) { showToast('Elige primero una imagen.', 'warning'); return; }
@@ -4070,6 +4161,7 @@ async function executeOcrExtraction() {
       onProgress: (pct) => { statusLbl.textContent = `Reconociendo texto... ${pct}%`; }
     });
     document.getElementById('ocrResultTextarea').value = res.text;
+    syncOcrSaveButtons();
     statusLbl.textContent = `Completado (deskew: ${res.deskewAngle.toFixed(1)}°).`;
   } catch (err) {
     statusLbl.textContent = err.message || 'Error en OCR';
@@ -4078,7 +4170,11 @@ async function executeOcrExtraction() {
 
 function saveOcrOutputAs(targetKind) {
   const text = document.getElementById('ocrResultTextarea').value.trim();
-  if (!text) return;
+  if (!text) {
+    showToast('Primero selecciona una imagen y extrae texto (o escribe contenido) antes de guardar.', 'warning');
+    syncOcrSaveButtons();
+    return;
+  }
   const file = document.getElementById('ocrImageInput').files?.[0] || runtime.pendingOcrFile;
   const title = file ? cleanTitleFromFilename(file.name) : `OCR ${new Date().toLocaleTimeString('es')}`;
   const now = Date.now();
@@ -6014,7 +6110,7 @@ function bindGlobalEvents() {
   document.getElementById('scoreFolderQuickSelect')?.addEventListener('change', (e) => { const sc = getActiveScore(); if (sc) { sc.folderId = e.target.value; saveState(); renderActiveModeList(); } });
   document.getElementById('lyricFolderQuickSelect')?.addEventListener('change', (e) => { const l = getActiveLyric(); if (l) { l.folderId = e.target.value; saveState(); renderActiveModeList(); } });
 
-  document.getElementById('fontSizeRange')?.addEventListener('input', (e) => { state.fontSize = Number(e.target.value); document.getElementById('fontSizeValue').textContent = `${state.fontSize} px`; document.getElementById('songSheetBody').style.fontSize = `${state.fontSize}px`; saveState(); });
+  document.getElementById('fontSizeRange')?.addEventListener('input', (e) => { state.fontSize = Number(e.target.value); document.getElementById('fontSizeValue').textContent = `${state.fontSize} px`; document.getElementById('songSheetBody').style.fontSize = `${state.fontSize}px`; fitSongSheetToViewport(); saveState(); });
   document.getElementById('lineHeightRange')?.addEventListener('input', (e) => { state.lineHeight = Number(e.target.value); document.getElementById('lineHeightValue').textContent = state.lineHeight.toFixed(2); document.getElementById('songSheetBody').style.lineHeight = String(state.lineHeight); saveState(); });
   document.getElementById('scrollSpeedRange')?.addEventListener('input', (e) => { state.scrollSpeed = Number(e.target.value); document.getElementById('scrollSpeedValue').textContent = `${state.scrollSpeed}x`; saveState(); });
   document.getElementById('metronomeBpmRange')?.addEventListener('input', (e) => { state.metronomeBpm = Number(e.target.value); document.getElementById('metronomeBpmValue').textContent = String(state.metronomeBpm); document.getElementById('metronomeBpmBadge').textContent = `${state.metronomeBpm} BPM`; if (runtime.metronomeTimer) startMetronome(); saveState(); });
@@ -6098,6 +6194,11 @@ function bindGlobalEvents() {
   document.getElementById('omrFileInput')?.addEventListener('change', (e) => { const f = e.target.files?.[0]; if (f) { runtime.omrPendingFile = f; document.getElementById('omrSelectedFileLabel').textContent = f.name; } });
   document.getElementById('omrCameraInput')?.addEventListener('change', (e) => { const f = e.target.files?.[0]; if (f) { runtime.omrPendingFile = f; document.getElementById('omrSelectedFileLabel').textContent = `📷 ${f.name}`; } });
   document.getElementById('ocrImageInput')?.addEventListener('change', (e) => { const f = e.target.files?.[0]; if (f) { runtime.pendingOcrFile = f; document.getElementById('ocrFileNameLabel').textContent = f.name; } });
+  document.getElementById('ocrResultTextarea')?.addEventListener('input', syncOcrSaveButtons);
+  window.addEventListener('resize', () => {
+    syncMobileSidebarInert();
+    fitSongSheetToViewport();
+  });
   document.getElementById('backupRestoreInput')?.addEventListener('change', async (e) => { const f = e.target.files?.[0]; if (f) { await restoreBackupFromJsonFile(f); e.target.value = ''; } });
   document.getElementById('medleyExcelFileInput')?.addEventListener('change', async (e) => {
     const f = e.target.files?.[0];
@@ -6313,9 +6414,11 @@ async function initApp() {
 
   // Recordatorio suave cada 7 días sin respaldo manual
   const remDays = Number(state.profile.backupReminderDays ?? 7);
-  if (remDays > 0 && (state.songs.length + state.lyrics.length > 0)) {
-    const lastBk = state.profile.lastBackupAt || 0;
-    if (!lastBk || (Date.now() - lastBk) > remDays * 24 * 60 * 60 * 1000) {
+  if (!state.profile.lastBackupAt) {
+    state.profile.lastBackupAt = Date.now();
+    saveState({ skipCloudSchedule: true });
+  } else if (remDays > 0 && (state.songs.length + state.lyrics.length > 0)) {
+    if ((Date.now() - state.profile.lastBackupAt) > remDays * 24 * 60 * 60 * 1000) {
       setTimeout(() => {
         showToast('Recordatorio: lleva varios días sin descargar un respaldo desde Perfil.', 'info');
       }, 2600);
@@ -6330,6 +6433,8 @@ async function initApp() {
     : (state.initialViewMode || state.activeMode || 'hub');
 
   switchMode(startMode);
+  syncMobileSidebarInert();
+  syncOcrSaveButtons();
   refreshAllLucideIcons();
   window.addEventListener('load', refreshAllLucideIcons, { once: true });
   registerServiceWorker();

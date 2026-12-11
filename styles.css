@@ -288,6 +288,11 @@ html.theme-oled .is-active-nav {
 /* ==========================================================================
    3. TIPOGRAFÍA MUSICAL Y DESACTIVACIÓN DE LIGADURAS EN ACORDES
    ========================================================================== */
+.song-sheet-content {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
 .song-sheet-content,
 .chord-line,
 .chord-token,
@@ -340,6 +345,9 @@ html.theme-oled .is-active-nav {
 
 .lyric-line {
   color: var(--text-primary);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .score-annotation-badge {
@@ -469,6 +477,7 @@ html.rehearsal-mode #lyricsView {
 .max-w-3xl { max-width: 48rem; }
 .max-w-4xl { max-width: 56rem; }
 .max-w-5xl { max-width: 64rem; }
+.max-w-full { max-width: 100%; }
 .max-w-\[88vw\] { max-width: 88vw; }
 .max-w-\[1600px\] { max-width: 1600px; }
 
@@ -523,8 +532,10 @@ html.rehearsal-mode #lyricsView {
 .divide-y > :not([hidden]) ~ :not([hidden]) { border-top-width: 1px; }
 
 .overflow-hidden { overflow: hidden; }
+.overflow-x-hidden { overflow-x: hidden; }
 .overflow-x-auto { overflow-x: auto; }
 .overflow-y-auto { overflow-y: auto; }
+.break-words { overflow-wrap: break-word; word-break: break-word; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .whitespace-pre { white-space: pre; }
 .whitespace-pre-wrap { white-space: pre-wrap; }
@@ -1454,6 +1465,9 @@ html.sheet-minimal #fullscreenSheetViewport {
 .lyric-sheet-content {
   font-size: 18px;
   line-height: 1.6;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .lyric-section-badge {
   display: inline-block;
