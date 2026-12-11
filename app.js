@@ -4693,7 +4693,7 @@ function bindGlobalEvents() {
         break;
       }
       case 'set-gate-auth-mode': {
-        const gmode = actionEl.dataset.gatemode === 'register' ? 'register' : 'login';
+        const gmode = (actionEl.dataset.gatemode || actionEl.dataset.mode) === 'register' ? 'register' : 'login';
         runtime.gateAuthMode = gmode;
         document.getElementById('gateTabLoginBtn')?.classList.toggle('is-active-tab', gmode === 'login');
         document.getElementById('gateTabRegisterBtn')?.classList.toggle('is-active-tab', gmode === 'register');
