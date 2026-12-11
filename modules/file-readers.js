@@ -1259,8 +1259,110 @@ export async function searchOrExtractWeb(query = '') {
  * Extrae una matriz 2D [fila][columna] desde archivos Excel (.xlsx) o CSV/TSV
  * preservando el índice real de columna (atributo r="B3") para importar Medleys.
  */
+/**
+ * Extrae columnas o recuadros lado a lado desde un PDF como matriz tabular (string[][]) para importar Medleys.
+ */
+async function extractPdfTabularMatrix(arrayBuffer) {
+  const pdfjsLib = await ensurePdfJs();
+  const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer.slice(0) });
+  const pdf = await loadingTask.promise;
+  const pageMatrices = [];
+
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const textContent = await page.getTextContent();
+    const rawItems = [];
+    for (const item of textContent.items) {
+      const str = String(item.str || '').trim();
+      if (!str) continue;
+      const x = item.transform[4];
+      const y = item.transform[5];
+      const width = item.width || str.length * 5;
+      rawItems.push({ x, y, endX: x + width, str });
+    }
+    if (!rawItems.length) continue;
+
+    // Agrupar en filas horizontales (tolerancia 4pt)
+    const yRows = [];
+    for (const it of rawItems) {
+      let row = yRows.find((r) => Math.abs(r.y - it.y) < 4);
+      if (!row) {
+        row = { y: it.y, items: [] };
+        yRows.push(row);
+      }
+      row.items.push(it);
+    }
+    yRows.sort((a, b) => b.y - a.y);
+
+    // Combinar fragmentos cercanos de la misma celda (separación <= 14pt)
+    const cellRows = yRows.map((r) => {
+      r.items.sort((a, b) => a.x - b.x);
+      const cells = [];
+      for (const it of r.items) {
+        const last = cells[cells.length - 1];
+        if (last && (it.x - last.endX) <= 14) {
+          last.text += ((it.x - last.endX) > 2 ? ' ' : '') + it.str;
+          last.endX = Math.max(last.endX, it.endX);
+        } else {
+          cells.push({ x: it.x, endX: it.endX, text: it.str });
+        }
+      }
+      return cells;
+    });
+
+    // Agrupar coordenadas X iniciales en columnas lógicas (tolerancia 28pt)
+    const allX = cellRows.flat().map((c) => c.x).sort((a, b) => a - b);
+    const colAnchors = [];
+    for (const xVal of allX) {
+      if (!colAnchors.length || (xVal - colAnchors[colAnchors.length - 1]) > 28) {
+        colAnchors.push(xVal);
+      }
+    }
+    if (!colAnchors.length) continue;
+
+    const pageMatrix = cellRows.map((cells) => {
+      const rowArr = new Array(colAnchors.length).fill('');
+      for (const c of cells) {
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < colAnchors.length; i++) {
+          const d = Math.abs(c.x - colAnchors[i]);
+          if (d < bestDist) { bestDist = d; bestIdx = i; }
+        }
+        rowArr[bestIdx] = rowArr[bestIdx] ? `${rowArr[bestIdx]} ${c.text.trim()}` : c.text.trim();
+      }
+      return rowArr;
+    }).filter((rowArr) => rowArr.some((v) => v !== ''));
+
+    if (pageMatrix.length) pageMatrices.push(pageMatrix);
+  }
+
+  if (!pageMatrices.length) return [];
+  if (pageMatrices.length === 1) return pageMatrices[0];
+
+  // Combinar páginas como columnas contiguas para preservar todos los Medleys de cada hoja
+  const totalCols = pageMatrices.reduce((sum, m) => sum + (m[0]?.length || 0), 0);
+  const maxRows = Math.max(...pageMatrices.map((m) => m.length));
+  const combined = Array.from({ length: maxRows }, () => new Array(totalCols).fill(''));
+  let colOffset = 0;
+  for (const pm of pageMatrices) {
+    const cols = pm[0]?.length || 0;
+    for (let r = 0; r < pm.length; r++) {
+      for (let c = 0; c < cols; c++) {
+        combined[r][colOffset + c] = pm[r][c] || '';
+      }
+    }
+    colOffset += cols;
+  }
+  return combined;
+}
+
 export async function readTabularMatrix(file) {
   const lower = (file?.name || '').toLowerCase();
+  if (lower.endsWith('.pdf') || file?.type === 'application/pdf') {
+    const buf = await file.arrayBuffer();
+    return extractPdfTabularMatrix(buf);
+  }
   if (lower.endsWith('.xlsx')) {
     const buf = await file.arrayBuffer();
     const entries = await unzipBufferEntries(buf);
