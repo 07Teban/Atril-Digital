@@ -375,6 +375,40 @@ export async function runOcrPipeline(imageFileOrSource, {
 
   if (shouldClose && bitmap.close) bitmap.close();
 
+  // Intento interno de alta precisión vía Cloudflare Function /api/ocr-text (Gemini 3.5 Flash Lite)
+  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+    try {
+      if (onProgress) onProgress(25);
+      const previewUrl = canvas.toDataURL('image/webp', 0.85);
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 14000);
+      const resp = await fetch('/api/ocr-text', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageBase64: previewUrl, mimeType: 'image/webp' }),
+        signal: ctrl.signal
+      });
+      clearTimeout(timer);
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data?.text && String(data.text).trim().length >= 8) {
+          if (onProgress) onProgress(100);
+          return {
+            text: String(data.text).replace(/\r\n?/g, '\n').trim(),
+            rawText: String(data.text),
+            title: data.title || '',
+            key: data.key || '',
+            deskewAngle,
+            previewDataUrl: previewUrl,
+            engine: data.engine || 'gemini'
+          };
+        }
+      }
+    } catch {
+      // Silenciosamente continúa al motor local Tesseract.js
+    }
+  }
+
   const canvases = twoColumns ? splitCanvasTwoColumns(canvas) : [canvas];
   const Tesseract = await ensureTesseract();
 

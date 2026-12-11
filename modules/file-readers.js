@@ -549,13 +549,386 @@ function canvasToWebpBlob(canvas, quality = 0.82) {
  * Lector maestro universal: recibe cualquier `File` y devuelve una lista normalizada de elementos importados.
  * Cada elemento indica: `{ kind: 'song' | 'lyric' | 'score-analysis', title, artist, key, content, source, analysis }`
  */
+
+/**
+ * Expande una línea ChordPro con [Acordes] intercalados a formato monoespaciado de acordes arriba.
+ */
+function expandInlineChordProLine(line = '') {
+  if (!/\[([A-G]|Do|Re|Mi|Fa|Sol|La|Si)[^[\]]{0,12}\]/.test(line)) {
+    return [line];
+  }
+  const rx = /\[([^\]]+)\]/g;
+  let lyric = '';
+  const chords = [];
+  let lastIdx = 0;
+  let m;
+  while ((m = rx.exec(line)) !== null) {
+    lyric += line.slice(lastIdx, m.index);
+    const tok = m[1].trim();
+    if (/^([A-G]|Do|Re|Mi|Fa|Sol|La|Si)/i.test(tok) && tok.length <= 12) {
+      chords.push({ col: lyric.length, chord: tok });
+    } else {
+      lyric += `[${tok}]`;
+    }
+    lastIdx = rx.lastIndex;
+  }
+  lyric += line.slice(lastIdx);
+  if (!chords.length) return [line];
+
+  let chordLine = '';
+  for (const c of chords) {
+    const target = Math.max(c.col, chordLine.length ? chordLine.length + 1 : 0);
+    if (target > chordLine.length) chordLine += ' '.repeat(target - chordLine.length);
+    chordLine += c.chord;
+  }
+  return [chordLine.replace(/\s+$/, ''), lyric];
+}
+
+/**
+ * Parser completo de ChordPro (.cho, .chopro, .crd, .pro):
+ * extrae metadatos ({title}, {key}, {tempo}, {artist}), secciones ({soc}/{sov}/{sob}/{c})
+ * y expande acordes [G] inline a formato alineado sobre la letra.
+ */
+export function parseChordProText(rawText = '', fallbackTitle = '') {
+  const lines = String(rawText || '').replace(/\r\n?/g, '\n').split('\n');
+  let title = fallbackTitle;
+  let artist = '';
+  let key = '';
+  let bpm = null;
+  const out = [];
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (trimmed.startsWith('#')) continue;
+
+    const dir = trimmed.match(/^\{([a-z_]+)(?::\s*([^}]*))?\}$/i);
+    if (dir) {
+      const name = dir[1].toLowerCase();
+      const val = (dir[2] || '').trim();
+      if ((name === 't' || name === 'title') && val) { title = val; continue; }
+      if ((name === 'st' || name === 'subtitle' || name === 'artist' || name === 'a') && val) { artist = val; continue; }
+      if (name === 'key' && val) { key = val; continue; }
+      if ((name === 'tempo' || name === 'bpm') && val) {
+        const n = parseInt(val, 10);
+        if (n >= 30 && n <= 240) bpm = n;
+        continue;
+      }
+      if (name === 'soc' || name === 'start_of_chorus') { out.push('[Coro]'); continue; }
+      if (name === 'sov' || name === 'start_of_verse') { out.push(val ? `[${val}]` : '[Verso]'); continue; }
+      if (name === 'sob' || name === 'start_of_bridge') { out.push(val ? `[${val}]` : '[Puente]'); continue; }
+      if ((name === 'c' || name === 'comment' || name === 'ci') && val) { out.push(`[${val}]`); continue; }
+      // Ignorar cierres {eoc}, {eov}, {eob}, {capo}, etc.
+      continue;
+    }
+
+    const expanded = expandInlineChordProLine(rawLine);
+    out.push(...expanded);
+  }
+
+  return {
+    title: title || fallbackTitle || 'Canción sin título',
+    artist,
+    key,
+    bpm,
+    content: out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  };
+}
+
+/**
+ * Parser interno para archivos XML de OpenSong y OpenLP (OpenLyrics).
+ * Devuelve null si el XML no es de letra/acordes (ej. MusicXML).
+ */
+export function parseOpenSongOrOpenLpXml(xmlText = '', fallbackTitle = '') {
+  if (!/<song[\s>]/i.test(xmlText)) return null;
+  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  if (doc.querySelector('parsererror')) return null;
+
+  // Caso A: OpenLP / OpenLyrics (<properties><titles><title> + <lyrics><verse>)
+  const verses = Array.from(doc.getElementsByTagName('*')).filter((el) => el.localName === 'verse');
+  if (verses.length > 0) {
+    const titleEl = Array.from(doc.getElementsByTagName('*')).find((el) => el.localName === 'title');
+    const keyEl = Array.from(doc.getElementsByTagName('*')).find((el) => el.localName === 'key');
+    const tempoEl = Array.from(doc.getElementsByTagName('*')).find((el) => el.localName === 'tempo');
+    const blocks = [];
+
+    for (const v of verses) {
+      const nameAttr = (v.getAttribute('name') || '').toLowerCase();
+      let label = '';
+      if (/^c/.test(nameAttr)) label = `[Coro${nameAttr.slice(1) ? ' ' + nameAttr.slice(1) : ''}]`;
+      else if (/^v/.test(nameAttr)) label = `[Verso${nameAttr.slice(1) ? ' ' + nameAttr.slice(1) : ''}]`;
+      else if (/^b|^p/.test(nameAttr)) label = `[Puente${nameAttr.slice(1) ? ' ' + nameAttr.slice(1) : ''}]`;
+      else if (nameAttr) label = `[${nameAttr.toUpperCase()}]`;
+
+      const linesNodes = Array.from(v.getElementsByTagName('*')).filter((el) => el.localName === 'lines');
+      const verseLines = [];
+      for (const ln of linesNodes.length ? linesNodes : [v]) {
+        let cur = '';
+        const walk = (node) => {
+          if (node.nodeType === 3) cur += node.nodeValue || '';
+          else if (node.localName === 'br') cur += '\n';
+          else if (node.localName === 'chord') {
+            const cname = node.getAttribute('name') || node.textContent || '';
+            if (cname) cur += `[${cname.trim()}]`;
+          } else {
+            for (const ch of node.childNodes || []) walk(ch);
+          }
+        };
+        walk(ln);
+        for (const sub of cur.split('\n')) {
+          const expanded = expandInlineChordProLine(sub.trimEnd());
+          verseLines.push(...expanded);
+        }
+      }
+      const body = verseLines.join('\n').trim();
+      if (body) blocks.push(label ? `${label}\n${body}` : body);
+    }
+
+    const content = blocks.join('\n\n').trim();
+    if (!content) return null;
+    const bpmNum = tempoEl ? parseInt(tempoEl.textContent, 10) : null;
+    return {
+      kind: detectTextHasChords(content) ? 'song' : 'lyric',
+      title: (titleEl?.textContent || '').trim() || fallbackTitle,
+      artist: '',
+      key: (keyEl?.textContent || '').trim(),
+      bpm: bpmNum >= 30 && bpmNum <= 240 ? bpmNum : null,
+      content,
+      source: 'openlp'
+    };
+  }
+
+  // Caso B: OpenSong (<song><title> + <lyrics> con líneas ".G  C" y "[V1]")
+  const lyricsEl = Array.from(doc.getElementsByTagName('*')).find((el) => el.localName === 'lyrics');
+  if (lyricsEl && lyricsEl.textContent) {
+    const titleEl = Array.from(doc.getElementsByTagName('*')).find((el) => el.localName === 'title');
+    const keyEl = Array.from(doc.getElementsByTagName('*')).find((el) => el.localName === 'key');
+    const tempoEl = Array.from(doc.getElementsByTagName('*')).find((el) => el.localName === 'tempo');
+    const rawLines = lyricsEl.textContent.replace(/\r\n?/g, '\n').split('\n');
+    const out = [];
+    for (const ln of rawLines) {
+      if (ln.startsWith(';')) continue;
+      if (/^\[V(\d*)\]$/i.test(ln.trim())) {
+        const n = ln.trim().match(/^\[V(\d*)\]$/i)[1];
+        out.push(n ? `[Verso ${n}]` : '[Verso]');
+      } else if (/^\[C(\d*)\]$/i.test(ln.trim())) {
+        const n = ln.trim().match(/^\[C(\d*)\]$/i)[1];
+        out.push(n ? `[Coro ${n}]` : '[Coro]');
+      } else if (/^\[B(\d*)\]$/i.test(ln.trim())) {
+        const n = ln.trim().match(/^\[B(\d*)\]$/i)[1];
+        out.push(n ? `[Puente ${n}]` : '[Puente]');
+      } else if (ln.startsWith('.')) {
+        out.push(ln.slice(1).replace(/\s+$/, ''));
+      } else if (ln.startsWith(' ')) {
+        out.push(ln.slice(1).replace(/_/g, ''));
+      } else {
+        out.push(ln.replace(/_/g, ''));
+      }
+    }
+    const content = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    const bpmNum = tempoEl ? parseInt(tempoEl.textContent, 10) : null;
+    return {
+      kind: detectTextHasChords(content) ? 'song' : 'lyric',
+      title: (titleEl?.textContent || '').trim() || fallbackTitle,
+      artist: '',
+      key: (keyEl?.textContent || '').trim(),
+      bpm: bpmNum >= 30 && bpmNum <= 240 ? bpmNum : null,
+      content,
+      source: 'opensong'
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Parser interno para FreeShow (.show) y colecciones JSON de canciones/letras.
+ */
+export function parseFreeShowOrJsonSongs(jsonText = '', fallbackTitle = '') {
+  let data;
+  try {
+    data = JSON.parse(jsonText);
+  } catch {
+    return [];
+  }
+
+  // FreeShow .show suele ser [id, { name, slides, layouts }] o { name, slides }
+  const showObj = Array.isArray(data) && data.length === 2 && data[1]?.slides ? data[1] : (data?.slides ? data : null);
+  if (showObj && showObj.slides && typeof showObj.slides === 'object') {
+    const title = String(showObj.name || fallbackTitle || 'Canción').trim();
+    const blocks = [];
+    for (const slide of Object.values(showObj.slides)) {
+      const group = slide?.group ? `[${slide.group}]` : '';
+      const slideLines = [];
+      for (const item of slide?.items || []) {
+        for (const line of item?.lines || []) {
+          const txt = (line?.text || []).map((t) => t?.value || '').join('').trimEnd();
+          if (txt) slideLines.push(txt);
+        }
+      }
+      if (slideLines.length) {
+        blocks.push(group ? `${group}\n${slideLines.join('\n')}` : slideLines.join('\n'));
+      }
+    }
+    const content = blocks.join('\n\n').trim();
+    if (content) {
+      return [{
+        kind: detectTextHasChords(content) ? 'song' : 'lyric',
+        title,
+        artist: '',
+        key: '',
+        content,
+        source: 'freeshow'
+      }];
+    }
+  }
+
+  // Arreglo o envoltorio JSON estándar { songs: [...] } / [...]
+  const list = Array.isArray(data) ? data : (Array.isArray(data?.songs) ? data.songs : (Array.isArray(data?.lyrics) ? data.lyrics : (data?.content ? [data] : [])));
+  return list
+    .filter((it) => it && typeof (it.content || it.text || it.lyrics) === 'string' && (it.content || it.text || it.lyrics).trim())
+    .map((it, idx) => {
+      const text = String(it.content || it.text || it.lyrics).trim();
+      return {
+        kind: detectTextHasChords(text) ? 'song' : 'lyric',
+        title: String(it.title || it.name || `${fallbackTitle} ${idx + 1}`).trim(),
+        artist: String(it.artist || '').trim(),
+        key: String(it.key || it.originalKey || '').trim(),
+        content: text,
+        source: 'json'
+      };
+    });
+}
+
+/**
+ * Descomprime archivos .zip y .osz (OpenLP) respetando la jerarquía de carpetas como folderPath.
+ */
+async function readZipMusicalArchive(arrayBuffer) {
+  const entries = await unzipBufferEntries(arrayBuffer);
+  const results = [];
+  const decoder = new TextDecoder('utf-8');
+
+  for (const [entryPath, bytes] of Object.entries(entries)) {
+    if (!entryPath || entryPath.endsWith('/') || entryPath.includes('__MACOSX/') || entryPath.split('/').pop().startsWith('.')) {
+      continue;
+    }
+    const parts = entryPath.split('/').filter(Boolean);
+    const fileName = parts.pop() || 'archivo';
+    const folderPath = parts.join('/');
+    const lower = fileName.toLowerCase();
+
+    try {
+      let subItems = [];
+      if (/\.(txt|cho|chordpro|chopro|crd|pro|md)$/i.test(lower)) {
+        const raw = decoder.decode(bytes);
+        const parsed = parseChordProText(raw, cleanTitleFromFilename(fileName));
+        const hasChords = /\.(cho|chordpro|chopro|crd|pro)$/i.test(lower) || detectTextHasChords(parsed.content);
+        subItems = [{ kind: hasChords ? 'song' : 'lyric', ...parsed, source: 'zip' }];
+      } else if (/\.xml$/i.test(lower)) {
+        const raw = decoder.decode(bytes);
+        const osItem = parseOpenSongOrOpenLpXml(raw, cleanTitleFromFilename(fileName));
+        if (osItem) subItems = [osItem];
+      } else if (/\.(show|json)$/i.test(lower)) {
+        subItems = parseFreeShowOrJsonSongs(decoder.decode(bytes), cleanTitleFromFilename(fileName));
+      } else if (/\.html?$/i.test(lower)) {
+        const parsed = parseHtmlSongText(decoder.decode(bytes), cleanTitleFromFilename(fileName));
+        subItems = [{ kind: detectTextHasChords(parsed.content) ? 'song' : 'lyric', title: parsed.title, artist: '', key: '', content: parsed.content, source: 'zip' }];
+      } else if (/\.rtf$/i.test(lower)) {
+        const text = parseRtfText(decoder.decode(bytes));
+        subItems = [{ kind: detectTextHasChords(text) ? 'song' : 'lyric', title: cleanTitleFromFilename(fileName), artist: '', key: '', content: text, source: 'zip' }];
+      } else if (/\.csv$/i.test(lower)) {
+        subItems = parseCsvSongs(decoder.decode(bytes)).map((r) => ({
+          kind: detectTextHasChords(r.content) ? 'song' : 'lyric',
+          title: r.title, artist: r.artist, key: r.key, content: r.content, source: 'zip'
+        }));
+      } else if (/\.docx$/i.test(lower)) {
+        const text = await readDocxBuffer(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+        subItems = [{ kind: detectTextHasChords(text) ? 'song' : 'lyric', title: cleanTitleFromFilename(fileName), artist: '', key: '', content: text, source: 'zip' }];
+      } else if (/\.odt$/i.test(lower)) {
+        const text = await readOdtBuffer(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+        subItems = [{ kind: detectTextHasChords(text) ? 'song' : 'lyric', title: cleanTitleFromFilename(fileName), artist: '', key: '', content: text, source: 'zip' }];
+      }
+
+      for (const item of subItems) {
+        if ((item.content || '').trim()) {
+          results.push({ ...item, folderPath });
+        }
+      }
+    } catch {
+      // Omitir archivos no soportados o dañados dentro del ZIP sin detener el lote
+    }
+  }
+  return results;
+}
+
+/**
+ * Limpiador inteligente para pegado desde portapapeles (LaCuerda, CifraClub, Word, ChordPro, WhatsApp).
+ */
+export function cleanPastedSongContent(htmlStr = '', plainStr = '') {
+  let meta = { title: '', key: '', bpm: null };
+  let text = '';
+
+  if (htmlStr && /<pre[\s>]/i.test(htmlStr)) {
+    const doc = new DOMParser().parseFromString(htmlStr, 'text/html');
+    doc.querySelectorAll('script, style, nav, footer, button').forEach((n) => n.remove());
+    const pres = Array.from(doc.querySelectorAll('pre'));
+    if (pres.length) {
+      pres.sort((a, b) => (b.textContent || '').length - (a.textContent || '').length);
+      text = (pres[0].textContent || '').replace(/\u00A0/g, ' ');
+    }
+  }
+
+  if (!text) {
+    text = String(plainStr || '').replace(/\u00A0/g, ' ');
+  }
+
+  text = text
+    .replace(/\u200B|\u200C|\u200D|\uFEFF/g, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\t/g, '    ');
+
+  // Si contiene directivas ChordPro o acordes inline [G], convertir automáticamente
+  if (/\{(?:t|title|key|tempo|bpm|soc|start_of_chorus|sov|sob|c|comment)/i.test(text) || /\[([A-G]|Do|Re|Mi|Fa|Sol|La|Si)[^[\]]{0,10}\]/.test(text)) {
+    const parsed = parseChordProText(text, '');
+    meta.title = parsed.title && parsed.title !== 'Canción sin título' ? parsed.title : '';
+    meta.key = parsed.key || '';
+    meta.bpm = parsed.bpm || null;
+    text = parsed.content;
+  } else {
+    text = text
+      .split('\n')
+      .map((ln) => ln.replace(/[ \t]+$/g, ''))
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n');
+  }
+
+  return { text, ...meta };
+}
+
 export async function readAnyMusicalFile(file) {
   const name = file.name || 'archivo';
   const lower = name.toLowerCase();
   const baseTitle = cleanTitleFromFilename(name);
 
-  // 1. MusicXML / MXL
-  if (/\.(musicxml|mxl|xml)$/i.test(lower)) {
+  // 1. XML: detectar primero OpenSong / OpenLP antes de MusicXML
+  if (/\.xml$/i.test(lower)) {
+    const rawXml = await file.text();
+    const osItem = parseOpenSongOrOpenLpXml(rawXml, baseTitle);
+    if (osItem) return [osItem];
+    const buf = await file.arrayBuffer();
+    const analysis = await parseMusicXML(buf);
+    return [{
+      kind: 'score-analysis',
+      title: analysis.title || baseTitle,
+      artist: analysis.composer || '',
+      key: analysis.key || 'C',
+      content: analysis.chordSheetText,
+      source: 'musicxml',
+      analysis
+    }];
+  }
+
+  // 1b. MusicXML / MXL
+  if (/\.(musicxml|mxl)$/i.test(lower)) {
     const buf = await file.arrayBuffer();
     const analysis = await parseMusicXML(buf);
     return [{
@@ -584,33 +957,32 @@ export async function readAnyMusicalFile(file) {
     }];
   }
 
-  // 3. ChordPro / TXT / MD
+  // 3. ChordPro / TXT / MD (con soporte completo de directivas y expansión [Acordes])
   if (/\.(txt|cho|chordpro|chopro|crd|pro|md)$/i.test(lower)) {
     const rawText = await file.text();
-    let title = baseTitle;
-    let artist = '';
-    let key = '';
-
-    const titleDir = rawText.match(/\{(?:t|title):\s*([^}]+)\}/i);
-    if (titleDir) title = titleDir[1].trim();
-    const artistDir = rawText.match(/\{(?:st|subtitle|artist):\s*([^}]+)\}/i);
-    if (artistDir) artist = artistDir[1].trim();
-    const keyDir = rawText.match(/\{key:\s*([^}]+)\}/i);
-    if (keyDir) key = keyDir[1].trim();
-
-    const cleaned = rawText
-      .replace(/\{(?:t|title|st|subtitle|artist|key):[^}]+\}\r?\n?/gi, '')
-      .trim();
-
-    const hasChords = /\.(cho|chordpro|chopro|crd|pro)$/i.test(lower) || detectTextHasChords(cleaned);
+    const parsed = parseChordProText(rawText, baseTitle);
+    const hasChords = /\.(cho|chordpro|chopro|crd|pro)$/i.test(lower) || detectTextHasChords(parsed.content);
     return [{
       kind: hasChords ? 'song' : 'lyric',
-      title,
-      artist,
-      key,
-      content: cleaned,
+      title: parsed.title,
+      artist: parsed.artist,
+      key: parsed.key,
+      bpm: parsed.bpm,
+      content: parsed.content,
       source: 'file'
     }];
+  }
+
+  // 3b. Archivos .zip y .osz (OpenLP) respetando estructura de carpetas
+  if (/\.(zip|osz)$/i.test(lower)) {
+    const buf = await file.arrayBuffer();
+    return readZipMusicalArchive(buf);
+  }
+
+  // 3c. FreeShow (.show) y colecciones JSON
+  if (/\.(show|json)$/i.test(lower)) {
+    const raw = await file.text();
+    return parseFreeShowOrJsonSongs(raw, baseTitle);
   }
 
   // 4. DOCX
@@ -772,7 +1144,35 @@ export async function searchOrExtractWeb(query = '') {
 
   // Caso 1: URL directa pegada por el usuario
   if (/^https?:\/\//i.test(trimmed)) {
-    // Intento de lectura directa CORS o vía lector público Jina Reader (texto limpio)
+    // Intento 1: Proxy interno Cloudflare Pages Function (/api/import-url) sin bloqueos CORS
+    try {
+      const apiResp = await fetch('/api/import-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: trimmed })
+      });
+      if (apiResp.ok) {
+        const data = await apiResp.json();
+        if (data?.content && String(data.content).trim().length >= 20) {
+          return {
+            mode: 'url',
+            results: [{
+              id: 'url-cf-1',
+              title: data.title || cleanTitleFromFilename(new URL(trimmed).pathname),
+              artist: new URL(trimmed).hostname.replace(/^www\./, ''),
+              key: data.key || '',
+              content: String(data.content).trim(),
+              hasChords: detectTextHasChords(data.content),
+              sourceUrl: trimmed
+            }]
+          };
+        }
+      }
+    } catch {
+      // Fallback transparente si corre en modo offline o sin Cloudflare Functions
+    }
+
+    // Intento 2: lectura directa CORS o vía lector público Jina Reader (texto limpio)
     let rawContent = '';
     try {
       const directResp = await fetch(trimmed, { method: 'GET' });
@@ -853,4 +1253,79 @@ export async function searchOrExtractWeb(query = '') {
     mode: 'search',
     results
   };
+}
+
+/**
+ * Extrae una matriz 2D [fila][columna] desde archivos Excel (.xlsx) o CSV/TSV
+ * preservando el índice real de columna (atributo r="B3") para importar Medleys.
+ */
+export async function readTabularMatrix(file) {
+  const lower = (file?.name || '').toLowerCase();
+  if (lower.endsWith('.xlsx')) {
+    const buf = await file.arrayBuffer();
+    const entries = await unzipBufferEntries(buf);
+    const decoder = new TextDecoder('utf-8');
+    const sharedStrings = [];
+    if (entries['xl/sharedStrings.xml']) {
+      const sstXml = new DOMParser().parseFromString(decoder.decode(entries['xl/sharedStrings.xml']), 'application/xml');
+      const siNodes = Array.from(sstXml.getElementsByTagName('*')).filter((n) => n.localName === 'si');
+      for (const si of siNodes) sharedStrings.push(si.textContent || '');
+    }
+    const sheetKey = Object.keys(entries).find((k) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k));
+    if (!sheetKey) throw new Error('No se encontró ninguna hoja en el archivo Excel (.xlsx).');
+    const sheetXml = new DOMParser().parseFromString(decoder.decode(entries[sheetKey]), 'application/xml');
+    const rowNodes = Array.from(sheetXml.getElementsByTagName('*')).filter((n) => n.localName === 'row');
+    const colLettersToIndex = (ref) => {
+      const m = String(ref || '').match(/^([A-Z]+)/i);
+      if (!m) return -1;
+      let idx = 0;
+      for (const ch of m[1].toUpperCase()) idx = idx * 26 + (ch.charCodeAt(0) - 64);
+      return idx - 1;
+    };
+    const matrix = [];
+    for (const r of rowNodes) {
+      const cells = Array.from(r.children).filter((c) => c.localName === 'c');
+      const rowArr = [];
+      let fallbackCol = 0;
+      for (const c of cells) {
+        const colIdx = colLettersToIndex(c.getAttribute('r'));
+        const target = colIdx >= 0 ? colIdx : fallbackCol;
+        fallbackCol = target + 1;
+        const type = c.getAttribute('t');
+        const vNode = Array.from(c.children).find((ch) => ch.localName === 'v' || ch.localName === 'is');
+        const raw = vNode ? vNode.textContent || '' : '';
+        const val = type === 's' ? (sharedStrings[parseInt(raw, 10)] ?? '') : raw;
+        while (rowArr.length <= target) rowArr.push('');
+        rowArr[target] = String(val).trim();
+      }
+      if (rowArr.some((v) => v !== '')) matrix.push(rowArr);
+    }
+    return matrix;
+  }
+
+  // CSV / TSV
+  const text = await file.text();
+  const sep = text.includes('\t') && !text.includes(',') ? '\t' : (text.includes(';') && !text.includes(',') ? ';' : ',');
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (ch === '"' && inQuotes && next === '"') { cell += '"'; i++; }
+    else if (ch === '"') { inQuotes = !inQuotes; }
+    else if (ch === sep && !inQuotes) { row.push(cell.trim()); cell = ''; }
+    else if ((ch === '\n' || ch === '\r') && !inQuotes) {
+      if (ch === '\r' && next === '\n') i++;
+      row.push(cell.trim());
+      if (row.some((v) => v !== '')) rows.push(row);
+      row = []; cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  row.push(cell.trim());
+  if (row.some((v) => v !== '')) rows.push(row);
+  return rows;
 }
