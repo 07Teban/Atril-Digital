@@ -773,15 +773,20 @@ export function midiToFreq(midi) {
 /**
  * Reproduce un acorde con ligero arpegio humano y timbre cálido de piano de estudio.
  */
-export function playChordAudio(chordToken, inversion = 0, duration = 1.6) {
+export function playChordAudio(chordToken, inversion = 0, duration = 1.6, volumeScale = null) {
+  if (typeof window !== 'undefined' && window.__atrilPianoAudioEnabled === false) return;
   const ctx = getAudioContext();
   if (!ctx) return;
 
   const midiNotes = getChordMidiNotes(chordToken, inversion, 4);
   const now = ctx.currentTime;
+  const prefVol = volumeScale !== null
+    ? Number(volumeScale)
+    : (typeof window !== 'undefined' && typeof window.__atrilPianoVolume === 'number' ? window.__atrilPianoVolume : 0.8);
+  const gainLevel = Math.max(0, Math.min(1, prefVol)) * (0.28 / Math.sqrt(midiNotes.length));
 
   const masterGain = ctx.createGain();
-  masterGain.gain.setValueAtTime(0.24 / Math.sqrt(midiNotes.length), now);
+  masterGain.gain.setValueAtTime(gainLevel, now);
   masterGain.connect(ctx.destination);
 
   midiNotes.forEach((midi, idx) => {

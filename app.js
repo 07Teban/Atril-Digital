@@ -52,7 +52,32 @@ import {
 } from './score-reader.js';
 
 const STORAGE_KEY = 'atril_digital_state_v1';
+const ACCOUNTS_REGISTRY_KEY = 'atril_accounts_registry_v1';
+const ACTIVE_ACCOUNT_KEY = 'atril_active_account_v1';
 const DRAFT_KEY = 'atril_digital_editor_draft_v1';
+
+function getActiveAccountId() {
+  return localStorage.getItem(ACTIVE_ACCOUNT_KEY) || 'default';
+}
+
+function getStorageKeyForAccount(accountId = getActiveAccountId()) {
+  if (!accountId || accountId === 'default' || accountId === 'guest') return STORAGE_KEY;
+  return `${STORAGE_KEY}__${accountId}`;
+}
+
+function loadAccountsRegistry() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(ACCOUNTS_REGISTRY_KEY) || '[]');
+    if (Array.isArray(arr) && arr.length) return arr;
+  } catch {}
+  return [{ id: 'default', label: 'Personal (Local)', type: 'guest', name: 'Invitado', email: '', updatedAt: Date.now() }];
+}
+
+function saveAccountsRegistry(list) {
+  try {
+    localStorage.setItem(ACCOUNTS_REGISTRY_KEY, JSON.stringify(list));
+  } catch {}
+}
 const IDB_NAME = 'AtrilDigitalScoresDB';
 const IDB_VERSION = 1;
 const IDB_STORE = 'score_packages';
@@ -292,15 +317,26 @@ const state = {
   sharedInbox: [],
   frequentContacts: [],
   inboxRouteFolder: true,
+  privateNotes: {},
+  personalTransposes: {},
   profile: {
     loggedIn: false,
+    userId: '',
+    accessToken: '',
     name: '',
     email: '',
     passwordHash: '',
+    avatarDataUrl: '',
+    avatarIcon: 'music',
     profileCode: generateProfileCode('LOCAL' + Date.now().toString().slice(-4)),
+    simplifyLevel: 0,
+    pianoAudioEnabled: true,
+    pianoVolume: 0.8,
+    guestNoticeShown: false,
     autoStageLock: false,
     deviceReadOnly: false,
-    backupReminderDays: 0,
+    backupReminderDays: 7,
+    lastBackupAt: 0,
     requireLoginOnBoot: false
   },
   modeUi: createInitialModeUi(),
@@ -309,7 +345,11 @@ const state = {
     supabaseUrl: '',
     supabaseKey: '',
     profileId: 'atril-principal',
-    geminiApiKey: ''
+    geminiApiKey: '',
+    syncStatus: 'local', // 'local' | 'pending' | 'synced' | 'error'
+    lastSyncedAt: 0,
+    lastLocalEditAt: 0,
+    cloudUpdatedAt: ''
   }
 };
 
@@ -336,7 +376,10 @@ const runtime = {
   medleyDraftSongIds: [],
   bulkQueue: [],
   medleySavedTransposes: null,
-  pendingExcelMedleys: []
+  pendingExcelMedleys: [],
+  autoSyncTimer: null,
+  pendingCloudConflict: null,
+  pendingRestoreData: null
 };
 
 // ============================================================================
@@ -413,11 +456,12 @@ async function deleteScorePackageFromIdb(scoreId) {
 // ============================================================================
 function loadPersistedState() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const activeKey = getStorageKeyForAccount();
+    const raw = localStorage.getItem(activeKey);
     if (!raw) return;
     const saved = JSON.parse(raw);
     const scalarKeys = [
-      'sessionMode', 'initialViewMode', 'activeMode', 'theme', 'sheetStyle', 'rehearsalMode', 'stageLocked', 'inboxRouteFolder',
+      'sessionMode', 'initialViewMode', 'activeMode', 'theme', 'sheetStyle', 'inboxRouteFolder',
       'desktopSidebarCollapsed', 'notation', 'accidentalPref', 'simplifyChords', 'lyricsOnly',
       'chordWeight', 'activeChordColor', 'appIconStyle', 'fontSize', 'lineHeight', 'scrollSpeed', 'metronomeBpm',
       'activeSongId', 'activeScoreId', 'activeLyricId'
@@ -451,24 +495,45 @@ function loadPersistedState() {
         };
       }
     }
+    if (saved.privateNotes && typeof saved.privateNotes === 'object') state.privateNotes = saved.privateNotes;
+    if (saved.personalTransposes && typeof saved.personalTransposes === 'object') state.personalTransposes = saved.personalTransposes;
     if (saved.cloud && typeof saved.cloud === 'object') {
       state.cloud = { ...state.cloud, ...saved.cloud };
+    }
+    // Iniciar siempre desbloqueado (sin recordar Modo Ensayo ni Bloqueo de Escenario)
+    state.rehearsalMode = false;
+    state.stageLocked = false;
+    // Purga automática de papelera local (> 30 días)
+    if (Array.isArray(state.trash) && state.trash.length) {
+      const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+      const expired = state.trash.filter((t) => (t.deletedAt || 0) < cutoff);
+      if (expired.length) {
+        state.trash = state.trash.filter((t) => (t.deletedAt || 0) >= cutoff);
+        for (const entry of expired) {
+          if (entry.itemType === 'score' && entry.item?.id) deleteScorePackageFromIdb(entry.item.id).catch(() => {});
+        }
+      }
     }
   } catch {
     // Continuar con estado por defecto
   }
 }
 
-function saveState() {
+function saveState(options = {}) {
+  const { skipCloudSchedule = false } = options;
   try {
+    if (!skipCloudSchedule) {
+      state.cloud.lastLocalEditAt = Date.now();
+      if (state.sessionMode === 'cloud' && state.profile.loggedIn) {
+        state.cloud.syncStatus = 'pending';
+      }
+    }
     const serializable = {
       sessionMode: state.sessionMode,
       initialViewMode: state.initialViewMode,
       activeMode: state.activeMode,
       theme: state.theme,
       sheetStyle: state.sheetStyle,
-      rehearsalMode: state.rehearsalMode,
-      stageLocked: state.stageLocked,
       desktopSidebarCollapsed: state.desktopSidebarCollapsed,
       notation: state.notation,
       accidentalPref: state.accidentalPref,
@@ -497,14 +562,41 @@ function saveState() {
       sharedInbox: state.sharedInbox,
       frequentContacts: state.frequentContacts,
       inboxRouteFolder: state.inboxRouteFolder,
+      privateNotes: state.privateNotes,
+      personalTransposes: state.personalTransposes,
       profile: state.profile,
       modeUi: state.modeUi,
       cloud: state.cloud
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(serializable));
+    localStorage.setItem(getStorageKeyForAccount(), JSON.stringify(serializable));
+    syncActiveAccountInRegistry();
+    updateHeaderProfileBadge();
+    updateSyncStatusBadges();
+    if (!skipCloudSchedule && state.sessionMode === 'cloud' && state.profile.loggedIn) {
+      scheduleAutoCloudSync();
+    }
   } catch {
     showToast('Almacenamiento local casi lleno. Revisa Diagnóstico.', 'warning');
   }
+}
+
+function syncActiveAccountInRegistry() {
+  const id = getActiveAccountId();
+  const list = loadAccountsRegistry();
+  const idx = list.findIndex((a) => a.id === id);
+  const entry = {
+    id,
+    label: state.profile.loggedIn ? (state.profile.name || state.profile.email || 'Cuenta') : (idx >= 0 ? list[idx].label : 'Personal (Local)'),
+    type: state.profile.loggedIn ? 'cloud' : 'guest',
+    name: state.profile.name || 'Invitado',
+    email: state.profile.email || '',
+    avatarDataUrl: state.profile.avatarDataUrl || '',
+    avatarIcon: state.profile.avatarIcon || 'music',
+    updatedAt: Date.now()
+  };
+  if (idx >= 0) list[idx] = { ...list[idx], ...entry };
+  else list.push(entry);
+  saveAccountsRegistry(list);
 }
 
 // ============================================================================
@@ -743,6 +835,10 @@ function applyRootHtmlClasses() {
     else if (state.rehearsalMode) badge.textContent = 'Modo Ensayo Activo';
     else badge.textContent = state.sessionMode === 'cloud' ? 'Conectado a Nube' : 'Estudio & Escenario';
   }
+
+  window.__atrilPianoAudioEnabled = state.profile.pianoAudioEnabled !== false;
+  window.__atrilPianoVolume = typeof state.profile.pianoVolume === 'number' ? state.profile.pianoVolume : 0.8;
+  updateHeaderProfileBadge();
 }
 
 function toggleRehearsalMode() {
@@ -1346,6 +1442,13 @@ function renderSongViewer() {
 
   // Sincronizar si el overlay fullscreen está abierto
   const fsOverlay = document.getElementById('fullscreenOverlay');
+  const noteCard = document.getElementById('songPrivateNoteCard');
+  const noteInput = document.getElementById('songPrivateNoteInput');
+  if (noteCard && noteInput) {
+    noteCard.classList.remove('hidden');
+    noteInput.value = (state.privateNotes && state.privateNotes[song.id]) || '';
+  }
+
   if (fsOverlay && !fsOverlay.classList.contains('hidden')) {
     document.getElementById('fsSongTitle').textContent = song.title;
     document.getElementById('fsKeyBadge').textContent = effectiveKey;
@@ -3297,6 +3400,13 @@ function saveEditorRecord({ addAnother = false, duplicateResolution = null } = {
       showToast('Letra guardada', 'success');
     }
   }
+  if (state.sessionMode === 'guest' && !state.profile.loggedIn && !state.profile.guestNoticeShown) {
+    state.profile.guestNoticeShown = true;
+    saveState({ skipCloudSchedule: true });
+    setTimeout(() => {
+      showToast('Modo Invitado: tus datos se guardan solo en este dispositivo. Puedes crear una cuenta en Perfil cuando quieras.', 'info');
+    }, 600);
+  }
 }
 
 function renderBulkQueue() {
@@ -3499,52 +3609,186 @@ function setProfileAuthMode(mode) {
   if (submitBtn) submitBtn.textContent = currentProfileAuthMode === 'register' ? 'Crear cuenta' : 'Entrar a mi cuenta';
 }
 
+function getProfileInitials(name = '') {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'AD';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
+function renderAvatarIntoElement(el, profile) {
+  if (!el) return;
+  const p = profile || state.profile;
+  if (p.avatarDataUrl) {
+    el.innerHTML = `<img src="${escapeHtml(p.avatarDataUrl)}" alt="Avatar" class="h-full w-full rounded-full object-cover" />`;
+    return;
+  }
+  if (p.loggedIn && p.name) {
+    el.innerHTML = `<span>${escapeHtml(getProfileInitials(p.name))}</span>`;
+    return;
+  }
+  const iconName = p.avatarIcon || 'music';
+  el.innerHTML = `<i data-lucide="${escapeHtml(iconName)}" class="h-4 w-4"></i>`;
+}
+
+function updateHeaderProfileBadge() {
+  const badge = document.getElementById('headerAvatarBadge');
+  const label = document.getElementById('headerProfileLabel');
+  const p = state.profile;
+  if (badge) renderAvatarIntoElement(badge, p);
+  if (label) {
+    label.textContent = p.loggedIn ? (p.name || p.email?.split('@')[0] || 'Cuenta') : (p.name || 'Invitado');
+  }
+  refreshAllLucideIcons();
+}
+
+function updateSyncStatusBadges() {
+  const status = state.cloud.syncStatus || 'local';
+  const lastAt = state.cloud.lastSyncedAt ? new Date(state.cloud.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  const pill = document.getElementById('profileSyncPill');
+  const badge = document.getElementById('cloudSyncStatusBadge');
+
+  let text = 'Solo local';
+  let cls = 'border-stone-500/30 bg-stone-500/10 text-stone-400';
+  if (state.sessionMode === 'cloud' && state.profile.loggedIn) {
+    if (status === 'synced') {
+      text = lastAt ? `Sincronizado ${lastAt}` : 'Sincronizado';
+      cls = 'border-emerald-500/40 bg-emerald-500/15 text-emerald-500';
+    } else if (status === 'pending') {
+      text = 'Pendiente de subir...';
+      cls = 'border-amber-500/40 bg-amber-500/15 text-amber-500';
+    } else if (status === 'error') {
+      text = 'Error al sincronizar';
+      cls = 'border-red-500/40 bg-red-500/15 text-red-400';
+    } else {
+      text = 'Nube lista';
+      cls = 'border-emerald-500/40 bg-emerald-500/15 text-emerald-500';
+    }
+  }
+  if (pill) {
+    pill.textContent = text;
+    pill.className = `rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${cls}`;
+  }
+  if (badge) {
+    badge.textContent = text;
+    badge.className = `rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${cls}`;
+  }
+}
+
+async function estimateTotalStoragePercent() {
+  try {
+    if (navigator.storage && navigator.storage.estimate) {
+      const est = await navigator.storage.estimate();
+      if (est && est.quota) {
+        const pct = Math.min(100, Math.max(1, Math.round(((est.usage || 0) / est.quota) * 100)));
+        return pct;
+      }
+    }
+  } catch {}
+  let bytes = 0;
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i) || '';
+    bytes += (k.length + (localStorage.getItem(k) || '').length) * 2;
+  }
+  return Math.min(100, Math.max(1, Math.round((bytes / (5 * 1024 * 1024)) * 100)));
+}
+
+function renderAccountSwitcher() {
+  const sel = document.getElementById('accountSwitcherSelect');
+  if (!sel) return;
+  const list = loadAccountsRegistry();
+  const activeId = getActiveAccountId();
+  sel.innerHTML = list.map((acc) => {
+    const tag = acc.type === 'cloud' ? 'Nube' : 'Local';
+    return `<option value="${escapeHtml(acc.id)}" ${acc.id === activeId ? 'selected' : ''}>${escapeHtml(acc.label || acc.name || 'Perfil')} (${tag})</option>`;
+  }).join('');
+}
+
 function renderProfileModal() {
   const p = state.profile;
   const loggedIn = Boolean(p.loggedIn);
   const nameEl = document.getElementById('activeUserDisplay');
   const emailEl = document.getElementById('activeUserEmail');
-  if (nameEl) nameEl.textContent = loggedIn ? (p.name || 'Músico') : 'Cuenta Local';
-  if (emailEl) emailEl.textContent = loggedIn ? (p.email || 'Sesión activa en este dispositivo') : 'Tus acordes, partituras y letras se guardan en este dispositivo';
+  if (nameEl) nameEl.textContent = loggedIn ? (p.name || 'Músico') : (p.name || 'Invitado (Local)');
+  if (emailEl) emailEl.textContent = loggedIn ? (p.email || 'Cuenta conectada en la nube') : 'Guardado solo en este dispositivo';
 
+  renderAvatarIntoElement(document.getElementById('profileAvatarPreview'), p);
   document.getElementById('profileLogoutBtn')?.classList.toggle('hidden', !loggedIn);
   document.getElementById('authProfileSection')?.classList.toggle('hidden', !loggedIn);
   document.getElementById('authGuestSection')?.classList.toggle('hidden', loggedIn);
 
+  const hasLocalItems = state.songs.length + state.scores.length + state.lyrics.length > 0;
+  document.getElementById('migrateLocalBanner')?.classList.toggle('hidden', loggedIn || !hasLocalItems);
+
   const sSongs = document.getElementById('profStatSongs');
   const sScores = document.getElementById('profStatScores');
   const sLyrics = document.getElementById('profStatLyrics');
-  const sSync = document.getElementById('profStatSync');
+  const sPct = document.getElementById('profStatStoragePct');
   if (sSongs) sSongs.textContent = String(state.songs.length);
   if (sScores) sScores.textContent = String(state.scores.length);
   if (sLyrics) sLyrics.textContent = String(state.lyrics.length);
-  if (sSync) sSync.textContent = state.sessionMode === 'cloud' ? 'Nube' : 'Local';
+  if (sPct) {
+    estimateTotalStoragePercent().then((pct) => {
+      sPct.textContent = `${pct}%`;
+    });
+  }
+
+  // Estadísticas visuales: tonalidades más usadas + medleys
+  const keyCounts = {};
+  for (const s of state.songs) {
+    const k = getEffectiveSongKey(s);
+    if (k && k !== '—') keyCounts[k] = (keyCounts[k] || 0) + 1;
+  }
+  const topKeys = Object.entries(keyCounts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, c]) => `${k} (${c})`);
+  const topKeysEl = document.getElementById('profTopKeysLabel');
+  const medCountEl = document.getElementById('profMedleysCountLabel');
+  if (topKeysEl) topKeysEl.textContent = topKeys.length ? `Tonos frecuentes: ${topKeys.join(' · ')}` : 'Tonos frecuentes: —';
+  if (medCountEl) medCountEl.textContent = `Medleys: ${state.medleys.length}`;
+
+  // Selector rápido de íconos musicales
+  const iconWrap = document.getElementById('profileIconChoices');
+  if (iconWrap) {
+    const icons = ['music', 'disc-3', 'guitar', 'mic-2', 'headphones', 'sparkles'];
+    iconWrap.innerHTML = icons.map((ic) => `
+      <button type="button" data-action="pick-profile-icon" data-icon="${ic}"
+        class="h-8 w-8 rounded-lg border flex items-center justify-center transition-colors ${p.avatarIcon === ic && !p.avatarDataUrl ? 'border-emerald-500 bg-emerald-500/15 text-emerald-500' : 'studio-border hover:bg-stone-500/10'}"
+        title="${ic}">
+        <i data-lucide="${ic}" class="h-4 w-4"></i>
+      </button>
+    `).join('');
+  }
+
+  renderAccountSwitcher();
+  updateSyncStatusBadges();
 
   const codeIn = document.getElementById('myProfileCodeInput');
   if (codeIn) codeIn.value = p.profileCode || generateProfileCode(p.name || 'LOCAL');
 
+  const nIn = document.getElementById('profileNameInput');
+  if (nIn) nIn.value = p.name || '';
   if (loggedIn) {
-    const nIn = document.getElementById('profileNameInput');
     const eIn = document.getElementById('profileEmailInput');
-    if (nIn) nIn.value = p.name || '';
     if (eIn) eIn.value = p.email || '';
   }
 
   const notSel = document.getElementById('prefNotationSelect');
   const accSel = document.getElementById('prefAccidentalSelect');
+  const simpSel = document.getElementById('prefSimplifyLevelSelect');
   const fsIn = document.getElementById('prefFontSizeInput');
   const scIn = document.getElementById('prefScrollSpeedInput');
-  const autoLockChk = document.getElementById('prefAutoStageLockChk');
-  const roChk = document.getElementById('prefDeviceReadOnlyChk');
+  const volIn = document.getElementById('prefPianoVolumeInput');
+  const audChk = document.getElementById('prefPianoAudioChk');
   const remSel = document.getElementById('backupReminderDaysSelect');
   const reqLoginChk = document.getElementById('requireLoginOnBootChk');
+
   if (notSel) notSel.value = state.notation || 'american';
   if (accSel) accSel.value = state.accidentalPref || 'auto';
+  if (simpSel) simpSel.value = String(p.simplifyLevel ?? (state.simplifyChords ? 1 : 0));
   if (fsIn) fsIn.value = String(state.fontSize || 17);
   if (scIn) scIn.value = String(state.scrollSpeed || 2);
-  if (autoLockChk) autoLockChk.checked = Boolean(p.autoStageLock);
-  if (roChk) roChk.checked = Boolean(p.deviceReadOnly);
-  if (remSel) remSel.value = String(p.backupReminderDays || 0);
+  if (volIn) volIn.value = String(Math.round((p.pianoVolume ?? 0.8) * 100));
+  if (audChk) audChk.checked = p.pianoAudioEnabled !== false;
+  if (remSel) remSel.value = String(p.backupReminderDays ?? 7);
   if (reqLoginChk) reqLoginChk.checked = Boolean(p.requireLoginOnBoot);
 
   const sbUrl = document.getElementById('supabaseUrlInput');
@@ -3555,6 +3799,8 @@ function renderProfileModal() {
   if (sbKey) sbKey.value = state.cloud.supabaseKey || '';
   if (sbProf) sbProf.value = state.cloud.profileId || 'atril-principal';
   if (gemKey) gemKey.value = state.cloud.geminiApiKey || '';
+
+  refreshAllLucideIcons();
 }
 
 function populateSharedItemSelect() {
@@ -3852,20 +4098,270 @@ function saveOcrOutputAs(targetKind) {
 // ============================================================================
 // RESPALDO Y SUPABASE
 // ============================================================================
-function exportFullBackupJson() {
-  const blob = new Blob([JSON.stringify({ app: 'Atril Digital', version: 2, data: { songs: state.songs, scores: state.scores, lyrics: state.lyrics, folders: state.folders, scoreFolders: state.scoreFolders, lyricFolders: state.lyricFolders, medleys: state.medleys } }, null, 2)], { type: 'application/json' });
+function buildLightweightCloudPayload() {
+  return {
+    songs: state.songs,
+    lyrics: state.lyrics,
+    folders: state.folders,
+    lyricFolders: state.lyricFolders,
+    medleys: state.medleys,
+    frequentContacts: state.frequentContacts,
+    privateNotes: state.privateNotes,
+    personalTransposes: state.personalTransposes,
+    appearance: {
+      theme: state.theme,
+      sheetStyle: state.sheetStyle,
+      activeChordColor: state.activeChordColor,
+      chordColors: state.chordColors,
+      appIconStyle: state.appIconStyle,
+      notation: state.notation,
+      accidentalPref: state.accidentalPref,
+      fontSize: state.fontSize,
+      lineHeight: state.lineHeight,
+      scrollSpeed: state.scrollSpeed
+    },
+    profileMeta: {
+      name: state.profile.name,
+      avatarIcon: state.profile.avatarIcon,
+      simplifyLevel: state.profile.simplifyLevel ?? 0,
+      pianoAudioEnabled: state.profile.pianoAudioEnabled !== false,
+      pianoVolume: state.profile.pianoVolume ?? 0.8
+    },
+    modeUiRecents: {
+      songs: state.modeUi?.songs?.recentIds || [],
+      lyrics: state.modeUi?.lyrics?.recentIds || []
+    }
+  };
+}
+
+function applyLightweightCloudPayload(payload = {}, mode = 'replace') {
+  if (mode === 'replace') {
+    if (Array.isArray(payload.songs)) state.songs = payload.songs;
+    if (Array.isArray(payload.lyrics)) state.lyrics = payload.lyrics;
+    if (Array.isArray(payload.folders)) state.folders = payload.folders;
+    if (Array.isArray(payload.lyricFolders)) state.lyricFolders = payload.lyricFolders;
+    if (Array.isArray(payload.medleys)) state.medleys = payload.medleys;
+    if (Array.isArray(payload.frequentContacts)) state.frequentContacts = payload.frequentContacts;
+    if (payload.privateNotes && typeof payload.privateNotes === 'object') state.privateNotes = payload.privateNotes;
+    if (payload.personalTransposes && typeof payload.personalTransposes === 'object') state.personalTransposes = payload.personalTransposes;
+  } else if (mode === 'duplicate') {
+    const existingIds = new Set(state.songs.map((s) => s.id));
+    for (const s of (payload.songs || [])) {
+      if (existingIds.has(s.id)) state.songs.push({ ...s, id: `${s.id}_cloud_${Date.now().toString(36)}`, title: `${s.title} (Nube)` });
+      else state.songs.push(s);
+    }
+    const existingLyIds = new Set(state.lyrics.map((l) => l.id));
+    for (const l of (payload.lyrics || [])) {
+      if (existingLyIds.has(l.id)) state.lyrics.push({ ...l, id: `${l.id}_cloud_${Date.now().toString(36)}`, title: `${l.title} (Nube)` });
+      else state.lyrics.push(l);
+    }
+    const existingMedIds = new Set(state.medleys.map((m) => m.id));
+    for (const m of (payload.medleys || [])) {
+      if (!existingMedIds.has(m.id)) state.medleys.push(m);
+    }
+  }
+  if (payload.appearance && typeof payload.appearance === 'object') {
+    const a = payload.appearance;
+    if (a.theme) state.theme = a.theme;
+    if (a.sheetStyle) state.sheetStyle = a.sheetStyle;
+    if (a.activeChordColor) state.activeChordColor = a.activeChordColor;
+    if (Array.isArray(a.chordColors) && a.chordColors.length === 10) state.chordColors = a.chordColors;
+    if (a.appIconStyle) state.appIconStyle = a.appIconStyle;
+    if (a.notation) state.notation = a.notation;
+    if (a.accidentalPref) state.accidentalPref = a.accidentalPref;
+    if (a.fontSize) state.fontSize = a.fontSize;
+    if (a.lineHeight) state.lineHeight = a.lineHeight;
+    if (a.scrollSpeed) state.scrollSpeed = a.scrollSpeed;
+  }
+  if (payload.profileMeta && typeof payload.profileMeta === 'object') {
+    const pm = payload.profileMeta;
+    if (pm.name) state.profile.name = pm.name;
+    if (pm.avatarIcon) state.profile.avatarIcon = pm.avatarIcon;
+    if (pm.simplifyLevel !== undefined) {
+      state.profile.simplifyLevel = pm.simplifyLevel;
+      state.simplifyChords = Number(pm.simplifyLevel) >= 1;
+    }
+    if (pm.pianoAudioEnabled !== undefined) state.profile.pianoAudioEnabled = Boolean(pm.pianoAudioEnabled);
+    if (pm.pianoVolume !== undefined) state.profile.pianoVolume = Number(pm.pianoVolume);
+  }
+}
+
+function getAuthSyncHeaders() {
+  const headers = { 'Content-Type': 'application/json' };
+  if (state.cloud.supabaseUrl) headers['x-sb-url'] = state.cloud.supabaseUrl;
+  if (state.cloud.supabaseKey) headers['x-sb-key'] = state.cloud.supabaseKey;
+  return headers;
+}
+
+function getEffectiveCloudRowId() {
+  if (state.profile.userId) return `user_${state.profile.userId}`;
+  if (state.profile.email) return `email_${state.profile.email.toLowerCase()}`;
+  return state.cloud.profileId || 'atril-principal';
+}
+
+function scheduleAutoCloudSync() {
+  clearTimeout(runtime.autoSyncTimer);
+  runtime.autoSyncTimer = setTimeout(() => {
+    if (state.sessionMode === 'cloud' && state.profile.loggedIn && navigator.onLine !== false) {
+      syncPushToSupabase({ silent: true });
+    }
+  }, 1800);
+}
+
+function exportFullBackupJson(silentToast = false) {
+  const payload = {
+    app: 'Atril Digital',
+    version: 3,
+    exportedAt: new Date().toISOString(),
+    data: {
+      songs: state.songs,
+      scores: state.scores,
+      lyrics: state.lyrics,
+      folders: state.folders,
+      scoreFolders: state.scoreFolders,
+      lyricFolders: state.lyricFolders,
+      medleys: state.medleys,
+      frequentContacts: state.frequentContacts,
+      privateNotes: state.privateNotes,
+      personalTransposes: state.personalTransposes
+    }
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url; a.download = `atril-digital-respaldo-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+  a.href = url;
+  a.download = `atril-digital-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  state.profile.lastBackupAt = Date.now();
+  saveState({ skipCloudSchedule: true });
+  if (!silentToast) showToast('Respaldo .JSON descargado', 'success');
+}
+
+// Generador ZIP sin dependencias externas (STORE method) para respaldo completo con partituras
+function buildMinimalZipBlob(entries) {
+  const encoder = new TextEncoder();
+  const crcTable = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    crcTable[n] = c >>> 0;
+  }
+  const crc32 = (u8) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < u8.length; i++) c = crcTable[(c ^ u8[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  for (const { name, bytes } of entries) {
+    const nameU8 = encoder.encode(name);
+    const dataU8 = bytes instanceof Uint8Array ? bytes : encoder.encode(String(bytes));
+    const crc = crc32(dataU8);
+    const lh = new ArrayBuffer(30);
+    const lv = new DataView(lh);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(8, 0, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, dataU8.length, true);
+    lv.setUint32(22, dataU8.length, true);
+    lv.setUint16(26, nameU8.length, true);
+    parts.push(new Uint8Array(lh), nameU8, dataU8);
+
+    const ch = new ArrayBuffer(46);
+    const cv = new DataView(ch);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, dataU8.length, true);
+    cv.setUint32(24, dataU8.length, true);
+    cv.setUint16(28, nameU8.length, true);
+    cv.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch), nameU8);
+    offset += 30 + nameU8.length + dataU8.length;
+  }
+  let centralSize = 0;
+  for (const c of central) centralSize += c.length;
+  const eocd = new ArrayBuffer(22);
+  const ev = new DataView(eocd);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, new Uint8Array(eocd)], { type: 'application/zip' });
+}
+
+async function exportFullBackupZip() {
+  try {
+    showToast('Preparando respaldo .ZIP completo...');
+    const entries = [
+      {
+        name: 'biblioteca.json',
+        bytes: JSON.stringify({
+          app: 'Atril Digital',
+          version: 3,
+          exportedAt: new Date().toISOString(),
+          data: {
+            songs: state.songs, scores: state.scores, lyrics: state.lyrics,
+            folders: state.folders, scoreFolders: state.scoreFolders, lyricFolders: state.lyricFolders,
+            medleys: state.medleys, frequentContacts: state.frequentContacts,
+            privateNotes: state.privateNotes, personalTransposes: state.personalTransposes
+          }
+        }, null, 2)
+      }
+    ];
+    for (const sc of state.scores) {
+      try {
+        const pkg = await loadScorePackageFromIdb(sc.id);
+        if (pkg && Array.isArray(pkg.pages)) {
+          for (let i = 0; i < pkg.pages.length; i++) {
+            const p = pkg.pages[i];
+            if (p instanceof Blob) {
+              entries.push({ name: `partituras/${sc.id}_p${i + 1}.webp`, bytes: new Uint8Array(await p.arrayBuffer()) });
+            }
+          }
+        }
+      } catch {}
+    }
+    const zipBlob = buildMinimalZipBlob(entries);
+    const url = URL.createObjectURL(zipBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `atril-digital-completo-${new Date().toISOString().slice(0, 10)}.zip`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    state.profile.lastBackupAt = Date.now();
+    saveState({ skipCloudSchedule: true });
+    showToast('Respaldo .ZIP completo descargado', 'success');
+  } catch (err) {
+    showToast(err?.message || 'Error al generar .ZIP', 'error');
+  }
 }
 
 async function restoreBackupFromJsonFile(file) {
   try {
     const parsed = JSON.parse(await file.text());
     const d = parsed.data || parsed;
-    if (!Array.isArray(d.songs) && !Array.isArray(d.lyrics)) throw new Error('JSON inválido');
-    if (!(await askConfirm('Restaurar respaldo', '¿Reemplazar biblioteca actual con este respaldo?'))) return;
+    if (!Array.isArray(d.songs) && !Array.isArray(d.lyrics)) throw new Error('Archivo JSON inválido');
+    runtime.pendingRestoreData = d;
+    const desc = document.getElementById('restoreChoiceDesc');
+    if (desc) {
+      desc.textContent = `Se encontraron ${(d.songs || []).length} canciones y ${(d.lyrics || []).length} letras. ¿Cómo quieres restaurar?`;
+    }
+    openModalById('restoreChoiceModal');
+  } catch (err) {
+    showToast(err?.message || 'No se pudo leer el respaldo', 'error');
+  }
+}
+
+function applyRestoreChoice(mode = 'merge') {
+  const d = runtime.pendingRestoreData;
+  if (!d) return;
+  if (mode === 'replace') {
     if (Array.isArray(d.songs)) state.songs = d.songs;
     if (Array.isArray(d.scores)) state.scores = d.scores;
     if (Array.isArray(d.lyrics)) state.lyrics = d.lyrics;
@@ -3873,56 +4369,204 @@ async function restoreBackupFromJsonFile(file) {
     if (Array.isArray(d.scoreFolders)) state.scoreFolders = d.scoreFolders;
     if (Array.isArray(d.lyricFolders)) state.lyricFolders = d.lyricFolders;
     if (Array.isArray(d.medleys)) state.medleys = d.medleys;
-    saveState(); closeAllTransientUi(); switchMode(state.activeMode);
-    showToast('Biblioteca restaurada', 'success');
-  } catch (err) {
-    showToast(err.message, 'error');
+    if (d.privateNotes) state.privateNotes = d.privateNotes;
+    if (d.personalTransposes) state.personalTransposes = d.personalTransposes;
+  } else {
+    const songIds = new Set(state.songs.map((s) => s.id));
+    for (const s of (d.songs || [])) if (!songIds.has(s.id)) state.songs.push(s);
+    const lyricIds = new Set(state.lyrics.map((l) => l.id));
+    for (const l of (d.lyrics || [])) if (!lyricIds.has(l.id)) state.lyrics.push(l);
+    const medIds = new Set(state.medleys.map((m) => m.id));
+    for (const m of (d.medleys || [])) if (!medIds.has(m.id)) state.medleys.push(m);
   }
+  runtime.pendingRestoreData = null;
+  saveState();
+  closeAllTransientUi();
+  switchMode(state.activeMode);
+  showToast(mode === 'replace' ? 'Biblioteca reemplazada' : 'Respaldo fusionado con tu biblioteca', 'success');
+}
+
+function exportSongbookPdf() {
+  if (!state.songs.length && !state.lyrics.length) {
+    showToast('No hay canciones o letras para exportar.', 'warning');
+    return;
+  }
+  const win = window.open('', '_blank', 'width=900,height=700');
+  if (!win) { showToast('Permite ventanas emergentes para imprimir el cancionero.', 'warning'); return; }
+  const songsHtml = state.songs.map((s, idx) => `
+    <section class="song-page">
+      <h2>${idx + 1}. ${escapeHtml(s.title)}</h2>
+      <p class="meta">Tono: ${escapeHtml(getEffectiveSongKey(s))} ${s.bpm ? `· ${s.bpm} BPM` : ''}</p>
+      <pre>${escapeHtml(s.content || '')}</pre>
+    </section>
+  `).join('');
+  const lyricsHtml = state.lyrics.map((l, idx) => `
+    <section class="song-page">
+      <h2>L${idx + 1}. ${escapeHtml(l.title)}</h2>
+      <pre>${escapeHtml(l.content || '')}</pre>
+    </section>
+  `).join('');
+  win.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Cancionero - Atril Digital</title>
+  <style>
+    body{font-family:Georgia,serif;color:#1c1917;margin:28px;line-height:1.45}
+    h1{font-size:24px;border-bottom:2px solid #047857;padding-bottom:8px}
+    .song-page{page-break-inside:avoid;margin-bottom:26px;border-bottom:1px dashed #d6d3d1;padding-bottom:18px}
+    h2{font-size:17px;margin:0 0 4px;color:#047857}
+    .meta{font-family:sans-serif;font-size:11px;color:#57534e;margin:0 0 10px}
+    pre{font-family:ui-monospace,monospace;font-size:12.5px;white-space:pre-wrap;margin:0}
+  </style></head><body>
+  <h1>Cancionero — ${escapeHtml(state.profile.name || 'Atril Digital')}</h1>
+  ${songsHtml}${lyricsHtml}
+  <script>setTimeout(()=>window.print(),300);<\/script>
+  </body></html>`);
+  win.document.close();
 }
 
 function saveCloudSettingsFromInputs() {
-  state.cloud.supabaseUrl = document.getElementById('supabaseUrlInput').value.trim().replace(/\/$/, '');
-  state.cloud.supabaseKey = document.getElementById('supabaseKeyInput').value.trim();
-  state.cloud.profileId = document.getElementById('supabaseProfileInput').value.trim() || 'atril-principal';
-  state.cloud.geminiApiKey = document.getElementById('customGeminiKeyInput').value.trim();
-  saveState();
-  showToast('Credenciales guardadas', 'success');
+  state.cloud.supabaseUrl = (document.getElementById('supabaseUrlInput')?.value || '').trim().replace(/\/$/, '');
+  state.cloud.supabaseKey = (document.getElementById('supabaseKeyInput')?.value || '').trim();
+  state.cloud.profileId = (document.getElementById('supabaseProfileInput')?.value || '').trim() || 'atril-principal';
+  state.cloud.geminiApiKey = (document.getElementById('customGeminiKeyInput')?.value || '').trim();
+  saveState({ skipCloudSchedule: true });
+  showToast('Opciones avanzadas guardadas', 'success');
 }
 
-async function syncPushToSupabase() {
-  saveCloudSettingsFromInputs();
-  const { supabaseUrl, supabaseKey, profileId } = state.cloud;
-  if (!supabaseUrl || !supabaseKey) { showToast('Configura Supabase URL y Key.', 'warning'); return; }
+async function syncPushToSupabase(options = {}) {
+  const { silent = false } = options;
+  const rowId = getEffectiveCloudRowId();
   try {
-    const resp = await fetch(`${supabaseUrl}/rest/v1/atril_backups`, {
+    const resp = await fetch('/api/auth-sync', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}`, Prefer: 'resolution=merge-duplicates' },
-      body: JSON.stringify({ id: profileId, updated_at: new Date().toISOString(), payload: { songs: state.songs, scores: state.scores, lyrics: state.lyrics, folders: state.folders, scoreFolders: state.scoreFolders, lyricFolders: state.lyricFolders, medleys: state.medleys } })
+      headers: getAuthSyncHeaders(),
+      body: JSON.stringify({
+        action: 'push',
+        rowId,
+        accessToken: state.profile.accessToken || '',
+        payload: buildLightweightCloudPayload()
+      })
     });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    showToast('Sincronizado en Supabase', 'success');
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    state.cloud.syncStatus = 'synced';
+    state.cloud.lastSyncedAt = Date.now();
+    state.cloud.cloudUpdatedAt = data.updatedAt || new Date().toISOString();
+    saveState({ skipCloudSchedule: true });
+    if (!silent) showToast('Sincronizado en la nube', 'success');
   } catch (err) {
-    showToast(err.message, 'error');
+    state.cloud.syncStatus = 'error';
+    updateSyncStatusBadges();
+    if (!silent) showToast(err.message || 'No se pudo sincronizar', 'error');
   }
 }
 
-async function syncPullFromSupabase() {
-  saveCloudSettingsFromInputs();
-  const { supabaseUrl, supabaseKey, profileId } = state.cloud;
-  if (!supabaseUrl || !supabaseKey) { showToast('Configura Supabase URL y Key.', 'warning'); return; }
+async function syncPullFromSupabase(options = {}) {
+  const { silent = false } = options;
+  const rowId = getEffectiveCloudRowId();
   try {
-    const resp = await fetch(`${supabaseUrl}/rest/v1/atril_backups?id=eq.${encodeURIComponent(profileId)}&select=payload`, {
-      headers: { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` }
+    const resp = await fetch('/api/auth-sync', {
+      method: 'POST',
+      headers: getAuthSyncHeaders(),
+      body: JSON.stringify({
+        action: 'pull',
+        rowId,
+        accessToken: state.profile.accessToken || ''
+      })
     });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const rows = await resp.json();
-    if (!rows[0]?.payload) { showToast('Sin respaldo en nube para este perfil.', 'warning'); return; }
-    Object.assign(state, rows[0].payload);
-    saveState(); closeAllTransientUi(); switchMode(state.activeMode);
-    showToast('Descargado desde Supabase', 'success');
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    if (!data.found || !data.payload) {
+      if (!silent) showToast('Tu nube está vacía aún; se subirá tu copia local.', 'info');
+      if (state.songs.length || state.lyrics.length) await syncPushToSupabase({ silent: true });
+      return;
+    }
+
+    const cloudTime = data.updatedAt ? new Date(data.updatedAt).getTime() : 0;
+    const hasUnsyncedLocal = (state.cloud.lastLocalEditAt || 0) > (state.cloud.lastSyncedAt || 0) && (state.songs.length > 0 || state.lyrics.length > 0);
+    if (hasUnsyncedLocal && cloudTime && data.updatedAt !== state.cloud.cloudUpdatedAt) {
+      runtime.pendingCloudConflict = { payload: data.payload, updatedAt: data.updatedAt };
+      const desc = document.getElementById('syncConflictDesc');
+      if (desc) {
+        desc.textContent = `Tienes cambios locales sin subir y una versión en la nube (${new Date(cloudTime).toLocaleString()}). ¿Qué deseas conservar?`;
+      }
+      openModalById('syncConflictModal');
+      return;
+    }
+
+    applyLightweightCloudPayload(data.payload, 'replace');
+    state.cloud.syncStatus = 'synced';
+    state.cloud.lastSyncedAt = Date.now();
+    state.cloud.cloudUpdatedAt = data.updatedAt || '';
+    saveState({ skipCloudSchedule: true });
+    applyRootHtmlClasses();
+    if (!silent) {
+      closeAllTransientUi();
+      switchMode(state.activeMode);
+      showToast('Descargado desde la nube', 'success');
+    }
   } catch (err) {
-    showToast(err.message, 'error');
+    if (!silent) showToast(err.message || 'Error al descargar de la nube', 'error');
   }
+}
+
+function switchLocalProfile(targetId) {
+  saveState({ skipCloudSchedule: true });
+  localStorage.setItem(ACTIVE_ACCOUNT_KEY, targetId);
+  state.songs = []; state.scores = []; state.lyrics = [];
+  state.folders = []; state.scoreFolders = []; state.lyricFolders = [];
+  state.medleys = []; state.trash = []; state.sharedInbox = [];
+  state.privateNotes = {}; state.personalTransposes = {};
+  state.profile = {
+    loggedIn: false, userId: '', accessToken: '', name: '', email: '', passwordHash: '',
+    avatarDataUrl: '', avatarIcon: 'music', profileCode: generateProfileCode('LOCAL' + Date.now().toString().slice(-4)),
+    simplifyLevel: 0, pianoAudioEnabled: true, pianoVolume: 0.8, guestNoticeShown: false,
+    autoStageLock: false, deviceReadOnly: false, backupReminderDays: 7, lastBackupAt: 0, requireLoginOnBoot: false
+  };
+  loadPersistedState();
+  applyRootHtmlClasses();
+  renderProfileModal();
+  switchMode(state.activeMode || 'hub');
+  showToast('Perfil cambiado', 'success');
+}
+
+async function createLocalProfile() {
+  const label = await askInputPrompt('Nuevo perfil local', 'Ej: Iglesia, Personal, Ensayo', '', 'Nombre del perfil');
+  if (!label || !label.trim()) return;
+  const newId = 'prof_' + Date.now().toString(36);
+  const list = loadAccountsRegistry();
+  list.push({ id: newId, label: label.trim(), type: 'guest', name: label.trim(), email: '', updatedAt: Date.now() });
+  saveAccountsRegistry(list);
+  switchLocalProfile(newId);
+}
+
+async function handleOAuthHashOnBoot() {
+  const hash = window.location.hash || '';
+  if (!hash.includes('access_token=')) return;
+  try {
+    const params = new URLSearchParams(hash.slice(1));
+    const accessToken = params.get('access_token');
+    if (!accessToken) return;
+    let email = '';
+    let userId = '';
+    let name = '';
+    try {
+      const payload = JSON.parse(atob(accessToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      email = payload.email || '';
+      userId = payload.sub || '';
+      name = payload.user_metadata?.full_name || payload.user_metadata?.name || email.split('@')[0] || 'Músico';
+    } catch {}
+    state.profile.loggedIn = true;
+    state.profile.accessToken = accessToken;
+    state.profile.userId = userId;
+    state.profile.email = email;
+    state.profile.name = name || state.profile.name || 'Músico';
+    state.sessionMode = 'cloud';
+    window.history.replaceState({}, '', window.location.pathname + window.location.search);
+    document.getElementById('loginGateOverlay')?.classList.add('hidden');
+    saveState({ skipCloudSchedule: true });
+    applyRootHtmlClasses();
+    await syncPullFromSupabase({ silent: true });
+    showToast(`¡Conectado con Google (${state.profile.name})!`, 'success');
+  } catch {}
 }
 
 // ============================================================================
@@ -4048,44 +4692,219 @@ function bindGlobalEvents() {
         }
         break;
       }
+      case 'set-gate-auth-mode': {
+        const gmode = actionEl.dataset.gatemode === 'register' ? 'register' : 'login';
+        runtime.gateAuthMode = gmode;
+        document.getElementById('gateTabLoginBtn')?.classList.toggle('is-active-tab', gmode === 'login');
+        document.getElementById('gateTabRegisterBtn')?.classList.toggle('is-active-tab', gmode === 'register');
+        document.getElementById('gateNameRow')?.classList.toggle('hidden', gmode !== 'register');
+        const subBtn = document.getElementById('gateSubmitBtn');
+        if (subBtn) subBtn.textContent = gmode === 'register' ? 'Crear cuenta y entrar' : 'Iniciar sesión';
+        break;
+      }
+      case 'google-oauth-login': {
+        try {
+          const redirectTo = window.location.origin + window.location.pathname;
+          const resp = await fetch(`/api/auth-sync?action=config&redirect_to=${encodeURIComponent(redirectTo)}`, {
+            headers: getAuthSyncHeaders()
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!data.configured || !data.googleUrl) {
+            showToast('Configura SUPABASE_URL y SUPABASE_ANON_KEY en Cloudflare (o en Opciones avanzadas) para usar Google.', 'warning');
+            break;
+          }
+          window.location.href = data.googleUrl;
+        } catch {
+          showToast('No se pudo conectar con Google Auth.', 'error');
+        }
+        break;
+      }
+      case 'send-magic-link-gate':
+      case 'send-magic-link-profile': {
+        const email = (action === 'send-magic-link-gate'
+          ? document.getElementById('gateEmailInput')?.value
+          : document.getElementById('authEmailInput')?.value || state.profile.email || '').trim();
+        if (!email) { showToast('Escribe tu correo electrónico primero.', 'warning'); break; }
+        try {
+          const resp = await fetch('/api/auth-sync', {
+            method: 'POST',
+            headers: getAuthSyncHeaders(),
+            body: JSON.stringify({ action: 'magic-link', email, redirectTo: window.location.origin + window.location.pathname })
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.ok) throw new Error(data.error || 'No se pudo enviar el enlace.');
+          showToast(`Enlace mágico enviado a ${email}. Revisa tu correo.`, 'success');
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+        break;
+      }
+      case 'recover-password-gate':
+      case 'recover-password-profile':
+      case 'recover-password-email': {
+        const email = (action === 'recover-password-gate'
+          ? document.getElementById('gateEmailInput')?.value
+          : action === 'recover-password-profile'
+            ? document.getElementById('authEmailInput')?.value
+            : document.getElementById('profileEmailInput')?.value || state.profile.email || '').trim();
+        if (!email) { showToast('Escribe tu correo para enviarte el enlace de recuperación.', 'warning'); break; }
+        try {
+          const resp = await fetch('/api/auth-sync', {
+            method: 'POST',
+            headers: getAuthSyncHeaders(),
+            body: JSON.stringify({ action: 'recover', email, redirectTo: window.location.origin + window.location.pathname })
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.ok) throw new Error(data.error || 'No se pudo enviar la recuperación.');
+          showToast(`Correo de recuperación enviado a ${email}.`, 'success');
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+        break;
+      }
+      case 'change-account-password': {
+        const newPass = document.getElementById('profileNewPassInput')?.value || '';
+        if (newPass.length < 6) { showToast('La nueva contraseña debe tener al menos 6 caracteres.', 'warning'); break; }
+        if (!state.profile.accessToken) {
+          state.profile.passwordHash = btoa(newPass);
+          saveState({ skipCloudSchedule: true });
+          showToast('Contraseña local actualizada.', 'success');
+          break;
+        }
+        try {
+          const resp = await fetch('/api/auth-sync', {
+            method: 'POST',
+            headers: getAuthSyncHeaders(),
+            body: JSON.stringify({ action: 'update-password', accessToken: state.profile.accessToken, password: newPass })
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.ok) throw new Error(data.error || 'Error al cambiar contraseña.');
+          document.getElementById('profileNewPassInput').value = '';
+          showToast('Contraseña actualizada en tu cuenta.', 'success');
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+        break;
+      }
+      case 'create-local-profile':
+        await createLocalProfile();
+        break;
+      case 'switch-local-profile': {
+        const targetId = document.getElementById('accountSwitcherSelect')?.value;
+        if (targetId && targetId !== getActiveAccountId()) switchLocalProfile(targetId);
+        break;
+      }
+      case 'focus-migrate-cloud':
+        setProfileAuthMode('register');
+        document.getElementById('authEmailInput')?.focus();
+        showToast('Crea tu cuenta abajo para migrar tus canciones en 1 clic.', 'info');
+        break;
+      case 'upload-profile-avatar':
+        document.getElementById('profileAvatarFileInput')?.click();
+        break;
+      case 'pick-profile-icon': {
+        const icon = actionEl.dataset.icon || 'music';
+        state.profile.avatarDataUrl = '';
+        state.profile.avatarIcon = icon;
+        saveState(); renderProfileModal();
+        break;
+      }
       case 'save-profile-info': {
         const n = document.getElementById('profileNameInput')?.value.trim();
-        const em = document.getElementById('profileEmailInput')?.value.trim();
-        const newPass = document.getElementById('profileNewPassInput')?.value;
-        if (n) state.profile.name = n;
-        if (em) state.profile.email = em;
-        if (newPass && newPass.length >= 6) state.profile.passwordHash = btoa(newPass);
+        if (n !== undefined) state.profile.name = n;
         saveState(); applyRootHtmlClasses(); renderProfileModal();
-        showToast('Perfil actualizado', 'success');
+        showToast('Nombre actualizado', 'success');
         break;
       }
       case 'profile-logout':
+        // Guardar el estado actual en su propio storage key y ocultar canciones en dispositivo compartido
+        saveState({ skipCloudSchedule: true });
         state.profile.loggedIn = false;
-        saveState(); applyRootHtmlClasses(); renderProfileModal();
-        showToast('Sesión cerrada (modo local activo)');
+        state.profile.accessToken = '';
+        state.sessionMode = 'guest';
+        state.songs = []; state.scores = []; state.lyrics = [];
+        state.folders = []; state.scoreFolders = []; state.lyricFolders = [];
+        state.medleys = []; state.privateNotes = {}; state.personalTransposes = {};
+        localStorage.setItem(ACTIVE_ACCOUNT_KEY, 'guest_hidden');
+        saveState({ skipCloudSchedule: true });
+        applyRootHtmlClasses(); renderProfileModal(); switchMode('hub');
+        showToast('Sesión cerrada. Tus canciones quedaron ocultas hasta volver a entrar.', 'info');
         break;
       case 'delete-profile-account':
-        if (await askConfirm('Eliminar cuenta local', '¿Deseas cerrar y borrar los datos de tu perfil local? Tus canciones permanecerán en este dispositivo.')) {
-          state.profile.loggedIn = false;
-          state.profile.name = '';
-          state.profile.email = '';
-          state.profile.passwordHash = '';
-          saveState(); applyRootHtmlClasses(); renderProfileModal();
-          showToast('Cuenta local eliminada');
+        if (await askConfirm('Eliminar cuenta (Paso 1 de 2)', '¿Seguro que deseas eliminar los datos de esta cuenta en este dispositivo?')) {
+          if (await askConfirm('Confirmación final (Paso 2 de 2)', 'Se descargará un respaldo .JSON de seguridad antes de limpiar la cuenta. ¿Continuar?')) {
+            exportFullBackupJson(true);
+            state.profile.loggedIn = false;
+            state.profile.userId = '';
+            state.profile.accessToken = '';
+            state.profile.name = '';
+            state.profile.email = '';
+            state.profile.passwordHash = '';
+            state.profile.avatarDataUrl = '';
+            state.songs = []; state.scores = []; state.lyrics = [];
+            state.medleys = []; state.privateNotes = {}; state.personalTransposes = {};
+            saveState({ skipCloudSchedule: true });
+            applyRootHtmlClasses(); renderProfileModal(); switchMode('hub');
+            showToast('Cuenta eliminada y respaldo descargado.', 'info');
+          }
         }
         break;
-      case 'save-musician-prefs':
+      case 'save-musician-prefs': {
         state.notation = document.getElementById('prefNotationSelect')?.value || 'american';
         state.accidentalPref = document.getElementById('prefAccidentalSelect')?.value || 'auto';
+        const simpLvl = Number(document.getElementById('prefSimplifyLevelSelect')?.value || 0);
+        state.profile.simplifyLevel = simpLvl;
+        state.simplifyChords = simpLvl >= 1;
         state.fontSize = Math.max(12, Math.min(28, Number(document.getElementById('prefFontSizeInput')?.value) || 17));
         state.scrollSpeed = Math.max(1, Math.min(10, Number(document.getElementById('prefScrollSpeedInput')?.value) || 2));
-        state.profile.autoStageLock = Boolean(document.getElementById('prefAutoStageLockChk')?.checked);
-        state.profile.deviceReadOnly = Boolean(document.getElementById('prefDeviceReadOnlyChk')?.checked);
-        if (state.profile.deviceReadOnly) state.stageLocked = true;
+        state.profile.pianoAudioEnabled = Boolean(document.getElementById('prefPianoAudioChk')?.checked);
+        state.profile.pianoVolume = Math.max(0, Math.min(1, (Number(document.getElementById('prefPianoVolumeInput')?.value) || 80) / 100));
         saveState(); applyRootHtmlClasses();
-        if (state.activeMode === 'songs') renderActiveSong();
-        showToast('Preferencias del músico guardadas', 'success');
+        if (state.activeMode === 'songs') renderSongViewer();
+        showToast('Preferencias guardadas', 'success');
         break;
+      }
+      case 'prepare-offline-profile': {
+        let cachedCount = 0;
+        if ('caches' in window) {
+          try {
+            const c = await caches.open('atril-digital-manual');
+            await c.addAll(['./', './index.html', './styles.css', './app.js', './score-reader.js', './modules/music-theory.js', './modules/file-readers.js', './modules/ocr-engine.js']);
+            cachedCount += 1;
+          } catch {}
+        }
+        let idbOk = 0;
+        for (const sc of state.scores) {
+          try {
+            const pkg = await loadScorePackageFromIdb(sc.id);
+            if (pkg?.pages?.length) idbOk++;
+          } catch {}
+        }
+        showToast(`Modo sin internet listo: ${state.songs.length} acordes, ${idbOk}/${state.scores.length} partituras y ${state.lyrics.length} letras disponibles offline.`, 'success');
+        break;
+      }
+      case 'show-profile-migration-qr': {
+        const migPayload = JSON.stringify({
+          app: 'AtrilDigitalPrefs',
+          name: state.profile.name,
+          theme: state.theme,
+          sheetStyle: state.sheetStyle,
+          activeChordColor: state.activeChordColor,
+          notation: state.notation,
+          accidentalPref: state.accidentalPref,
+          simplifyLevel: state.profile.simplifyLevel ?? 0,
+          fontSize: state.fontSize,
+          scrollSpeed: state.scrollSpeed
+        });
+        const encoded = btoa(unescape(encodeURIComponent(migPayload)));
+        const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(encoded.slice(0, 900))}`;
+        const qrBox = document.getElementById('shareQrContainer');
+        const txtBox = document.getElementById('shareCodeTextarea');
+        if (txtBox) txtBox.value = encoded;
+        if (qrBox) qrBox.innerHTML = `<img src="${qrUrl}" alt="QR Migración de Perfil" width="180" height="180" />`;
+        openModalById('shareUserModal');
+        break;
+      }
       case 'open-shared-modal':
         renderSharedModal();
         openModalById('sharedModal');
@@ -4217,12 +5036,17 @@ function bindGlobalEvents() {
         let next = (s.transpose || 0) + (Number(actionEl.dataset.step) || 0);
         if (next > 11) next -= 12; if (next < -11) next += 12;
         s.transpose = next; s.updatedAt = Date.now();
+        state.personalTransposes[s.id] = next;
         saveState(); renderActiveModeList(); renderSongViewer();
         break;
       }
       case 'transpose-reset': {
         const s = getActiveSong();
-        if (s) { s.transpose = 0; saveState(); renderActiveModeList(); renderSongViewer(); }
+        if (s) {
+          s.transpose = 0;
+          state.personalTransposes[s.id] = 0;
+          saveState(); renderActiveModeList(); renderSongViewer();
+        }
         break;
       }
       case 'set-original-key': {
@@ -4896,6 +5720,48 @@ function bindGlobalEvents() {
         break;
       }
       case 'export-backup-json': exportFullBackupJson(); break;
+      case 'export-backup-zip': await exportFullBackupZip(); break;
+      case 'export-songbook-pdf': exportSongbookPdf(); break;
+      case 'resolve-conflict-local':
+        runtime.pendingCloudConflict = null;
+        document.getElementById('syncConflictModal')?.classList.add('hidden');
+        await syncPushToSupabase();
+        break;
+      case 'resolve-conflict-cloud':
+        if (runtime.pendingCloudConflict) {
+          applyLightweightCloudPayload(runtime.pendingCloudConflict.payload, 'replace');
+          state.cloud.cloudUpdatedAt = runtime.pendingCloudConflict.updatedAt || '';
+          state.cloud.syncStatus = 'synced';
+          state.cloud.lastSyncedAt = Date.now();
+          runtime.pendingCloudConflict = null;
+          saveState({ skipCloudSchedule: true });
+          applyRootHtmlClasses(); switchMode(state.activeMode);
+          document.getElementById('syncConflictModal')?.classList.add('hidden');
+          showToast('Versión de la nube aplicada', 'success');
+        }
+        break;
+      case 'resolve-conflict-duplicate':
+        if (runtime.pendingCloudConflict) {
+          applyLightweightCloudPayload(runtime.pendingCloudConflict.payload, 'duplicate');
+          runtime.pendingCloudConflict = null;
+          document.getElementById('syncConflictModal')?.classList.add('hidden');
+          saveState(); applyRootHtmlClasses(); switchMode(state.activeMode);
+          await syncPushToSupabase();
+          showToast('Ambas versiones conservadas y sincronizadas', 'success');
+        }
+        break;
+      case 'confirm-restore-merge':
+        document.getElementById('restoreChoiceModal')?.classList.add('hidden');
+        applyRestoreChoice('merge');
+        break;
+      case 'confirm-restore-replace':
+        document.getElementById('restoreChoiceModal')?.classList.add('hidden');
+        applyRestoreChoice('replace');
+        break;
+      case 'close-restore-choice':
+        runtime.pendingRestoreData = null;
+        document.getElementById('restoreChoiceModal')?.classList.add('hidden');
+        break;
       case 'export-all-txt': exportAllLibraryTxt(); break;
       case 'trigger-restore-json': document.getElementById('backupRestoreInput')?.click(); break;
       case 'save-cloud-settings': saveCloudSettingsFromInputs(); break;
@@ -4944,16 +5810,89 @@ function bindGlobalEvents() {
     }
   });
 
-  // Login Gate Form
+  // Login Gate Form (Real Supabase Auth via /api/auth-sync)
   document.getElementById('loginGateForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    state.cloud.profileId = document.getElementById('gateProfileInput').value.trim() || 'atril-principal';
-    state.cloud.supabaseUrl = document.getElementById('gateSbUrlInput').value.trim().replace(/\/$/, '');
-    state.cloud.supabaseKey = document.getElementById('gateSbKeyInput').value.trim();
-    state.sessionMode = 'cloud';
-    document.getElementById('loginGateOverlay')?.classList.add('hidden');
-    saveState(); applyRootHtmlClasses();
-    if (state.cloud.supabaseUrl && state.cloud.supabaseKey) await syncPullFromSupabase();
+    const email = (document.getElementById('gateEmailInput')?.value || '').trim();
+    const pass = document.getElementById('gatePassInput')?.value || '';
+    const nameInput = (document.getElementById('gateNameInput')?.value || '').trim();
+    const customUrl = (document.getElementById('gateSbUrlInput')?.value || '').trim().replace(/\/$/, '');
+    const customKey = (document.getElementById('gateSbKeyInput')?.value || '').trim();
+    const customProf = (document.getElementById('gateProfileInput')?.value || '').trim();
+    if (customUrl) state.cloud.supabaseUrl = customUrl;
+    if (customKey) state.cloud.supabaseKey = customKey;
+    if (customProf) state.cloud.profileId = customProf;
+
+    const isReg = runtime.gateAuthMode === 'register';
+    if (!email || !pass) { showToast('Escribe tu correo y contraseña.', 'warning'); return; }
+    try {
+      const resp = await fetch('/api/auth-sync', {
+        method: 'POST',
+        headers: getAuthSyncHeaders(),
+        body: JSON.stringify({ action: isReg ? 'signup' : 'login', email, password: pass, name: nameInput || email.split('@')[0] })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) throw new Error(data.error || 'No se pudo iniciar sesión.');
+      state.profile.loggedIn = true;
+      state.profile.email = email;
+      state.profile.userId = data.user?.id || '';
+      state.profile.accessToken = data.session?.access_token || '';
+      state.profile.name = data.user?.user_metadata?.name || nameInput || email.split('@')[0] || 'Músico';
+      state.sessionMode = 'cloud';
+      document.getElementById('loginGateOverlay')?.classList.add('hidden');
+      saveState({ skipCloudSchedule: true });
+      applyRootHtmlClasses();
+      await syncPullFromSupabase({ silent: true });
+      switchMode(state.activeMode || 'hub');
+      showToast(`¡Bienvenido, ${state.profile.name}!`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  // Nota privada por canción
+  let noteDebounceTimer = null;
+  document.getElementById('songPrivateNoteInput')?.addEventListener('input', (e) => {
+    const s = getActiveSong();
+    if (!s) return;
+    state.privateNotes[s.id] = e.target.value;
+    clearTimeout(noteDebounceTimer);
+    noteDebounceTimer = setTimeout(() => {
+      saveState();
+      const savedLbl = document.getElementById('songPrivateNoteSaved');
+      if (savedLbl) {
+        savedLbl.classList.remove('hidden');
+        setTimeout(() => savedLbl.classList.add('hidden'), 1500);
+      }
+    }, 500);
+  });
+
+  // Subida de Avatar (128x128 WebP)
+  document.getElementById('profileAvatarFileInput')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const img = new Image();
+      const objUrl = URL.createObjectURL(file);
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 128; canvas.height = 128;
+        const ctx = canvas.getContext('2d');
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, 128, 128);
+        state.profile.avatarDataUrl = canvas.toDataURL('image/webp', 0.82);
+        URL.revokeObjectURL(objUrl);
+        saveState(); renderProfileModal();
+        showToast('Foto de perfil actualizada', 'success');
+      };
+      img.src = objUrl;
+    } catch {
+      showToast('No se pudo procesar la imagen.', 'error');
+    } finally {
+      e.target.value = '';
+    }
   });
 
   // Color pickers en Preferencias
@@ -4991,19 +5930,36 @@ function bindGlobalEvents() {
     saveState();
   });
 
-  document.getElementById('profileAuthForm')?.addEventListener('submit', (e) => {
+  document.getElementById('profileAuthForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const email = document.getElementById('authEmailInput')?.value.trim();
     const pass = document.getElementById('authPassInput')?.value || '';
     const nameInput = document.getElementById('authNameInput')?.value.trim();
-    if (!email || !pass) { showToast('Completa correo/usuario y contraseña.', 'warning'); return; }
-    state.profile.loggedIn = true;
-    state.profile.email = email;
-    state.profile.name = (currentProfileAuthMode === 'register' && nameInput) ? nameInput : (email.split('@')[0] || 'Músico');
-    state.profile.passwordHash = btoa(pass);
-    state.profile.profileCode = generateProfileCode(state.profile.name);
-    saveState(); applyRootHtmlClasses(); renderProfileModal();
-    showToast(`¡Bienvenido, ${state.profile.name}!`, 'success');
+    if (!email || !pass) { showToast('Completa correo y contraseña.', 'warning'); return; }
+    const isReg = currentProfileAuthMode === 'register';
+    try {
+      const resp = await fetch('/api/auth-sync', {
+        method: 'POST',
+        headers: getAuthSyncHeaders(),
+        body: JSON.stringify({ action: isReg ? 'signup' : 'login', email, password: pass, name: nameInput || email.split('@')[0] })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) throw new Error(data.error || 'No se pudo autenticar.');
+      state.profile.loggedIn = true;
+      state.profile.email = email;
+      state.profile.userId = data.user?.id || '';
+      state.profile.accessToken = data.session?.access_token || '';
+      state.profile.name = data.user?.user_metadata?.name || (isReg && nameInput ? nameInput : (state.profile.name || email.split('@')[0] || 'Músico'));
+      state.profile.profileCode = generateProfileCode(state.profile.name);
+      state.sessionMode = 'cloud';
+      saveState({ skipCloudSchedule: true });
+      applyRootHtmlClasses();
+      renderProfileModal();
+      await syncPullFromSupabase({ silent: true });
+      showToast(`¡Cuenta conectada (${state.profile.name})!`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
   });
 
   // Auto-guardado de borrador en editor
@@ -5343,15 +6299,27 @@ function registerServiceWorker() {
   }
 }
 
-function initApp() {
+async function initApp() {
   loadPersistedState();
   applyRootHtmlClasses();
   bindGlobalEvents();
+  await handleOAuthHashOnBoot();
 
-  // Mostrar Login Gate si aún no eligió invitado o nube
-  if (state.sessionMode === 'pending') {
+  // Mostrar Login Gate si aún no eligió invitado/cuenta o si activó pedir cuenta al iniciar
+  if (state.sessionMode === 'pending' || (state.profile.requireLoginOnBoot && !state.profile.loggedIn)) {
     document.getElementById('loginGateOverlay')?.classList.remove('hidden');
     document.getElementById('loginGateOverlay')?.classList.add('flex');
+  }
+
+  // Recordatorio suave cada 7 días sin respaldo manual
+  const remDays = Number(state.profile.backupReminderDays ?? 7);
+  if (remDays > 0 && (state.songs.length + state.lyrics.length > 0)) {
+    const lastBk = state.profile.lastBackupAt || 0;
+    if (!lastBk || (Date.now() - lastBk) > remDays * 24 * 60 * 60 * 1000) {
+      setTimeout(() => {
+        showToast('Recordatorio: lleva varios días sin descargar un respaldo desde Perfil.', 'info');
+      }, 2600);
+    }
   }
 
   // Leer ?mode= de shortcuts PWA o share_target
@@ -5372,6 +6340,7 @@ function initApp() {
  * Receptor interno de PWA Share Target (Android Compartir -> Atril Digital)
  * y enlaces directos / bookmarklet (?import_url=... o #import=...).
  */
+
 async function handleIncomingShareOrImport(params) {
   const shareTitle = (params.get('share_title') || '').trim();
   const shareText = (params.get('share_text') || '').trim();

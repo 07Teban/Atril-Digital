@@ -29,23 +29,53 @@
       </div>
 
       <form id="loginGateForm" class="space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-1 rounded-xl border p-1 studio-segmented font-semibold">
+          <button id="gateTabLoginBtn" type="button" data-action="set-gate-auth-mode" data-mode="login" class="rounded-lg py-1.5 is-active-tab">Iniciar sesión</button>
+          <button id="gateTabRegisterBtn" type="button" data-action="set-gate-auth-mode" data-mode="register" class="rounded-lg py-1.5">Crear cuenta</button>
+        </div>
+        <div id="gateNameRow" class="hidden">
+          <label for="gateNameInput" class="block font-semibold mb-1">Nombre o Apodo</label>
+          <input id="gateNameInput" type="text" placeholder="Ej: Samuel" class="w-full rounded-xl border px-3 py-2 text-sm studio-input" />
+        </div>
         <div>
-          <label for="gateProfileInput" class="block font-semibold mb-1">Perfil / Usuario Supabase</label>
-          <input id="gateProfileInput" type="text" placeholder="ej. ministerio-central" class="w-full rounded-xl border px-3 py-2 text-sm studio-input" />
+          <label for="gateEmailInput" class="block font-semibold mb-1">Correo electrónico</label>
+          <input id="gateEmailInput" type="email" placeholder="tu@correo.com" class="w-full rounded-xl border px-3 py-2 text-sm studio-input" />
         </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label for="gateSbUrlInput" class="block font-semibold mb-1">Supabase URL</label>
-            <input id="gateSbUrlInput" type="url" placeholder="https://xyz.supabase.co" class="w-full rounded-xl border px-3 py-2 studio-input" />
-          </div>
-          <div>
-            <label for="gateSbKeyInput" class="block font-semibold mb-1">Anon Key</label>
-            <input id="gateSbKeyInput" type="password" placeholder="eyJ..." class="w-full rounded-xl border px-3 py-2 studio-input" />
-          </div>
+        <div>
+          <label for="gatePassInput" class="block font-semibold mb-1">Contraseña</label>
+          <input id="gatePassInput" type="password" placeholder="••••••••" class="w-full rounded-xl border px-3 py-2 text-sm studio-input" />
         </div>
-        <button type="submit" class="w-full rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 transition">
-          Iniciar sesión y sincronizar
+        <button id="gateSubmitBtn" type="submit" class="w-full rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 transition">
+          Entrar a mi cuenta
         </button>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" data-action="google-oauth-login" class="inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 font-semibold studio-btn">
+            <span>Continuar con Google</span>
+          </button>
+          <button type="button" data-action="send-magic-link-gate" class="inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 font-semibold studio-btn">
+            <span>Enlace por correo</span>
+          </button>
+        </div>
+        <div class="flex items-center justify-between text-[11px]">
+          <button type="button" data-action="recover-password-gate" class="font-semibold text-emerald-700 hover:underline">¿Olvidaste tu contraseña?</button>
+        </div>
+        <details class="rounded-xl border p-2.5 studio-subpanel">
+          <summary class="cursor-pointer font-semibold studio-muted select-none">Conexión directa a tu propio Supabase (opcional)</summary>
+          <div class="grid grid-cols-2 gap-2 pt-2">
+            <div>
+              <label for="gateSbUrlInput" class="block font-semibold mb-1">Supabase URL</label>
+              <input id="gateSbUrlInput" type="url" placeholder="https://xyz.supabase.co" class="w-full rounded-xl border px-3 py-1.5 studio-input" />
+            </div>
+            <div>
+              <label for="gateSbKeyInput" class="block font-semibold mb-1">Anon Key</label>
+              <input id="gateSbKeyInput" type="password" placeholder="eyJ..." class="w-full rounded-xl border px-3 py-1.5 studio-input" />
+            </div>
+            <div class="col-span-2">
+              <label for="gateProfileInput" class="block font-semibold mb-1">ID de respaldo (opcional)</label>
+              <input id="gateProfileInput" type="text" placeholder="ej. personal-samuel" class="w-full rounded-xl border px-3 py-1.5 studio-input" />
+            </div>
+          </div>
+        </details>
       </form>
 
       <div class="border-t pt-3 flex items-center justify-between gap-2">
@@ -150,9 +180,11 @@
           <span id="sharedUnreadBadge" class="hidden rounded-full bg-emerald-700 px-1.5 py-0.5 text-[10px] font-bold text-white leading-none">0</span>
         </button>
 
-        <button id="openProfileBtn" type="button" data-action="open-profile-modal" data-stage-hide="true" class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold studio-btn" title="Perfil, Cuenta y Nube" aria-label="Perfil">
-          <i data-lucide="user-circle" class="h-4 w-4"></i>
-          <span id="headerProfileLabel" class="hidden sm:inline">Perfil</span>
+        <button id="openProfileBtn" type="button" data-action="open-profile-modal" data-stage-hide="true" class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-2 text-xs font-semibold studio-btn max-w-[160px]" title="Perfil, Cuenta y Nube" aria-label="Perfil">
+          <span id="headerAvatarBadge" class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-emerald-700 text-white text-[10px] font-bold shrink-0 overflow-hidden">
+            <i data-lucide="user" class="h-3.5 w-3.5"></i>
+          </span>
+          <span id="headerProfileLabel" class="hidden sm:inline truncate">Invitado</span>
         </button>
 
         <button id="openSettingsBtn" type="button" data-action="open-settings-modal" data-stage-hide="true" class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold studio-btn" title="Ajustes, Preferencias, Diagnóstico, Fondos y Formato de Hoja" aria-label="Ajustes">
@@ -546,6 +578,15 @@
           </header>
           <div id="songSheetBody" class="song-sheet-content font-mono overflow-x-auto"></div>
         </article>
+
+        <!-- Nota privada del músico por canción (vinculada a la cuenta) -->
+        <div id="songPrivateNoteCard" class="hidden studio-sheet rounded-2xl border p-3.5 space-y-2 no-print text-xs">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-emerald-700">Nota privada de tu cuenta (solo tú la ves)</span>
+            <span id="songPrivateNoteSaved" class="text-[11px] studio-muted"></span>
+          </div>
+          <textarea id="songPrivateNoteInput" rows="2" placeholder="Ej: Empezar suave en piano, subir +1 en el último coro..." class="w-full rounded-xl border px-3 py-2 text-xs studio-input"></textarea>
+        </div>
       </section>
 
       <!-- ========================================================= -->
@@ -1484,93 +1525,140 @@
   <div id="profileModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-3 sm:p-5 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="profileModalHeading">
     <div class="studio-sheet w-full max-w-2xl rounded-2xl border p-5 sm:p-6 shadow-2xl space-y-4 my-auto">
       <div class="flex items-center justify-between border-b pb-3">
-        <h3 id="profileModalHeading" class="text-lg font-bold">Perfil y Cuenta</h3>
+        <h3 id="profileModalHeading" class="text-lg font-bold">Mi Cuenta y Perfil</h3>
         <button type="button" data-action="close-modals" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border studio-btn" aria-label="Cerrar perfil">✕</button>
       </div>
 
       <div class="grid grid-cols-2 gap-1 rounded-xl border p-1 studio-segmented text-xs">
-        <button type="button" data-action="switch-profile-tab" data-ptab="account" class="profile-tab-btn rounded-lg py-1.5 font-semibold is-active-tab">Cuenta y Preferencias</button>
-        <button type="button" data-action="switch-profile-tab" data-ptab="cloud" class="profile-tab-btn rounded-lg py-1.5 font-semibold">Nube Supabase &amp; Respaldo</button>
+        <button type="button" data-action="switch-profile-tab" data-ptab="account" class="profile-tab-btn rounded-lg py-1.5 font-semibold is-active-tab">Mi Cuenta</button>
+        <button type="button" data-action="switch-profile-tab" data-ptab="cloud" class="profile-tab-btn rounded-lg py-1.5 font-semibold">Nube y Respaldo</button>
       </div>
 
-      <!-- Tab 1: Cuenta, Estadísticas, Perfil y Preferencias del Músico -->
-      <div id="profileTabAccount" class="space-y-4 text-xs max-h-[70vh] overflow-y-auto pr-1">
+      <!-- Tab 1: Mi Cuenta -->
+      <div id="profileTabAccount" class="space-y-4 text-xs max-h-[72vh] overflow-y-auto pr-1">
+        <!-- Tarjeta de usuario activo -->
         <div class="rounded-xl border p-3.5 studio-subpanel flex items-center justify-between gap-3">
-          <div class="min-w-0">
-            <div class="text-[11px] uppercase tracking-wider font-bold text-emerald-700">Espacio activo</div>
-            <div id="activeUserDisplay" class="font-bold text-sm truncate">Cuenta Local</div>
-            <div id="activeUserEmail" class="text-xs studio-muted truncate">Tus acordes, partituras y letras se guardan en este dispositivo</div>
+          <div class="flex items-center gap-3 min-w-0">
+            <div id="profileAvatarPreview" class="h-12 w-12 rounded-2xl bg-emerald-700 text-white flex items-center justify-center font-extrabold text-base shrink-0 overflow-hidden shadow-xs">
+              <i data-lucide="user" class="h-6 w-6"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span id="activeUserDisplay" class="font-extrabold text-sm truncate">Invitado (Local)</span>
+                <span id="profileSyncPill" class="rounded-full bg-amber-500/15 text-amber-700 px-2 py-0.5 text-[10px] font-bold">Solo local</span>
+              </div>
+              <div id="activeUserEmail" class="text-xs studio-muted truncate">Tus canciones se guardan en este dispositivo</div>
+            </div>
           </div>
           <button id="profileLogoutBtn" type="button" data-action="profile-logout" class="hidden shrink-0 rounded-xl border px-3 py-1.5 text-xs font-semibold studio-btn">Cerrar sesión</button>
         </div>
 
-        <div class="grid grid-cols-4 gap-2 text-center">
-          <div class="rounded-xl border p-2.5 studio-subpanel">
-            <div id="profStatSongs" class="text-sm font-bold">0</div>
-            <div class="text-[10px] studio-muted">Acordes</div>
+        <!-- Selector rápido de perfiles en este dispositivo -->
+        <div class="rounded-xl border p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold">Perfiles en este dispositivo</span>
+            <button type="button" data-action="create-local-profile" class="rounded-lg border px-2.5 py-1 text-[11px] font-semibold text-emerald-700 studio-btn">+ Nuevo perfil</button>
           </div>
-          <div class="rounded-xl border p-2.5 studio-subpanel">
-            <div id="profStatScores" class="text-sm font-bold">0</div>
-            <div class="text-[10px] studio-muted">Partituras</div>
-          </div>
-          <div class="rounded-xl border p-2.5 studio-subpanel">
-            <div id="profStatLyrics" class="text-sm font-bold">0</div>
-            <div class="text-[10px] studio-muted">Letras</div>
-          </div>
-          <div class="rounded-xl border p-2.5 studio-subpanel">
-            <div id="profStatSync" class="text-xs font-bold text-emerald-700 truncate">Local</div>
-            <div class="text-[10px] studio-muted">Estado</div>
+          <div class="flex items-center gap-2">
+            <select id="accountSwitcherSelect" aria-label="Cambiar perfil activo" class="flex-1 rounded-xl border px-3 py-1.5 text-xs font-semibold studio-input"></select>
+            <button type="button" data-action="switch-local-profile" class="rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white">Cambiar</button>
           </div>
         </div>
 
-        <div class="rounded-xl border p-2.5 studio-subpanel flex items-center gap-2">
-          <span class="text-[11px] font-semibold shrink-0">Código perfil:</span>
-          <input id="myProfileCodeInput" type="text" readonly class="flex-1 min-w-0 rounded-lg border px-2 py-1 text-[11px] font-mono studio-input" aria-label="Tu código de perfil" />
-          <button type="button" data-action="copy-profile-code" class="rounded-lg bg-emerald-700 px-3 py-1 text-[11px] font-semibold text-white shrink-0">Copiar</button>
+        <!-- Resumen visual de estadísticas + % almacenamiento -->
+        <div class="space-y-2">
+          <div class="grid grid-cols-4 gap-2 text-center">
+            <div class="rounded-xl border p-2.5 studio-subpanel">
+              <div id="profStatSongs" class="text-sm font-extrabold">0</div>
+              <div class="text-[10px] studio-muted">Acordes</div>
+            </div>
+            <div class="rounded-xl border p-2.5 studio-subpanel">
+              <div id="profStatScores" class="text-sm font-extrabold">0</div>
+              <div class="text-[10px] studio-muted">Partituras</div>
+            </div>
+            <div class="rounded-xl border p-2.5 studio-subpanel">
+              <div id="profStatLyrics" class="text-sm font-extrabold">0</div>
+              <div class="text-[10px] studio-muted">Letras</div>
+            </div>
+            <div class="rounded-xl border p-2.5 studio-subpanel">
+              <div id="profStatStoragePct" class="text-sm font-extrabold text-emerald-700">0%</div>
+              <div class="text-[10px] studio-muted">Espacio</div>
+            </div>
+          </div>
+          <div id="profUsageSummaryBar" class="rounded-xl border px-3 py-2 studio-subpanel flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span id="profTopKeysLabel" class="font-semibold">Tonalidades frecuentes: —</span>
+            <span id="profMedleysCountLabel" class="studio-muted">0 medleys</span>
+          </div>
         </div>
 
-        <!-- Editar perfil (cuando hay sesión) -->
-        <div id="authProfileSection" class="hidden rounded-xl border p-4 space-y-3">
-          <h4 class="text-xs font-bold uppercase tracking-wider studio-muted">Editar perfil</h4>
+        <!-- Banner de migración 1-clic cuando está en modo local/invitado -->
+        <div id="migrateLocalBanner" class="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0">
+            <strong class="block text-emerald-800">¿Quieres guardar todo esto en la nube?</strong>
+            <span class="text-[11px] studio-muted">Convierte tu perfil local en una cuenta real sin perder ninguna canción.</span>
+          </div>
+          <button type="button" data-action="focus-migrate-cloud" class="rounded-xl bg-emerald-700 px-3 py-1.5 font-semibold text-white shrink-0">Convertir a nube</button>
+        </div>
+
+        <!-- Avatar y Nombre (siempre editable para personalizar el perfil) -->
+        <div class="rounded-xl border p-4 space-y-3">
+          <h4 class="text-xs font-bold uppercase tracking-wider studio-muted">Personalizar Perfil y Avatar</h4>
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="profileAvatarFileInput" type="file" accept="image/*" class="hidden" />
+            <button type="button" data-action="upload-profile-avatar" class="rounded-xl border px-3 py-1.5 font-semibold studio-btn">Subir foto</button>
+            <div id="profileIconChoices" class="flex flex-wrap gap-1.5"></div>
+          </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label for="profileNameInput" class="block font-semibold mb-1">Nombre</label>
-              <input id="profileNameInput" type="text" placeholder="Tu nombre" class="w-full rounded-xl border px-3 py-2 text-xs studio-input" />
+              <label for="profileNameInput" class="block font-semibold mb-1">Nombre o Apodo</label>
+              <input id="profileNameInput" type="text" placeholder="Tu nombre o apodo" class="w-full rounded-xl border px-3 py-2 text-xs studio-input" />
             </div>
             <div>
-              <label for="profileEmailInput" class="block font-semibold mb-1">Correo / Usuario</label>
-              <input id="profileEmailInput" type="text" placeholder="tu@correo.com" class="w-full rounded-xl border px-3 py-2 text-xs studio-input" />
-            </div>
-            <div>
-              <label for="profileCurrentPassInput" class="block font-semibold mb-1">Contraseña actual</label>
-              <input id="profileCurrentPassInput" type="password" placeholder="Solo si cambias clave" class="w-full rounded-xl border px-3 py-2 text-xs studio-input" />
-            </div>
-            <div>
-              <label for="profileNewPassInput" class="block font-semibold mb-1">Nueva contraseña</label>
-              <input id="profileNewPassInput" type="password" minlength="6" placeholder="Opcional" class="w-full rounded-xl border px-3 py-2 text-xs studio-input" />
+              <label for="myProfileCodeInput" class="block font-semibold mb-1">Código de perfil (para compartir)</label>
+              <div class="flex gap-1.5">
+                <input id="myProfileCodeInput" type="text" readonly class="flex-1 min-w-0 rounded-xl border px-2.5 py-2 text-[11px] font-mono studio-input" />
+                <button type="button" data-action="copy-profile-code" class="rounded-xl border px-2.5 py-2 font-semibold studio-btn shrink-0">Copiar</button>
+              </div>
             </div>
           </div>
-          <div class="flex gap-2">
-            <button type="button" data-action="save-profile-info" class="flex-1 rounded-xl bg-emerald-700 py-2 text-xs font-semibold text-white">Guardar cambios</button>
-            <button type="button" data-action="delete-profile-account" class="rounded-xl border px-3 py-2 text-xs font-semibold text-red-600 studio-btn">Eliminar cuenta</button>
+          <button type="button" data-action="save-profile-info" class="w-full rounded-xl bg-emerald-700 py-2 text-xs font-semibold text-white">Guardar nombre y avatar</button>
+        </div>
+
+        <!-- Seguridad de cuenta conectada (Cambiar clave / Recuperar / Eliminar) -->
+        <div id="authProfileSection" class="hidden rounded-xl border p-4 space-y-3">
+          <h4 class="text-xs font-bold uppercase tracking-wider studio-muted">Seguridad de la Cuenta</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label for="profileEmailInput" class="block font-semibold mb-1">Correo conectado</label>
+              <input id="profileEmailInput" type="email" readonly class="w-full rounded-xl border px-3 py-2 text-xs studio-input opacity-75" />
+            </div>
+            <div>
+              <label for="profileNewPassInput" class="block font-semibold mb-1">Nueva contraseña (mín. 6)</label>
+              <input id="profileNewPassInput" type="password" minlength="6" placeholder="Escribe nueva clave" class="w-full rounded-xl border px-3 py-2 text-xs studio-input" />
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" data-action="change-account-password" class="rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white">Actualizar contraseña</button>
+            <button type="button" data-action="recover-password-email" class="rounded-xl border px-3.5 py-2 text-xs font-semibold studio-btn">Recuperar por correo</button>
+            <button type="button" data-action="delete-profile-account" class="rounded-xl border px-3.5 py-2 text-xs font-semibold text-red-600 studio-btn">Eliminar cuenta</button>
           </div>
         </div>
 
-        <!-- Iniciar sesión / Crear cuenta (modo local/invitado) -->
+        <!-- Iniciar sesión / Crear cuenta / Google / Enlace mágico -->
         <div id="authGuestSection" class="rounded-xl border p-4 space-y-3">
           <div class="grid grid-cols-2 gap-1 rounded-xl border p-1 studio-segmented text-xs font-semibold">
             <button id="authModeLoginBtn" type="button" data-action="set-auth-mode" data-authmode="login" class="rounded-lg py-1.5 is-active-tab">Iniciar sesión</button>
-            <button id="authModeRegisterBtn" type="button" data-action="set-auth-mode" data-authmode="register" class="rounded-lg py-1.5">Crear cuenta</button>
+            <button id="authModeRegisterBtn" type="button" data-action="set-auth-mode" data-authmode="register" class="rounded-lg py-1.5">Crear cuenta y migrar</button>
           </div>
           <form id="profileAuthForm" class="space-y-2.5">
             <div id="authNameRow" class="hidden">
-              <label for="authNameInput" class="block font-semibold mb-1">Nombre *</label>
+              <label for="authNameInput" class="block font-semibold mb-1">Nombre o Apodo *</label>
               <input id="authNameInput" type="text" placeholder="Ej: María Pérez" class="w-full rounded-xl border px-3 py-2 text-xs studio-input" />
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label for="authEmailInput" class="block font-semibold mb-1">Correo o usuario *</label>
-                <input id="authEmailInput" type="text" required placeholder="ejemplo@correo.com" class="w-full rounded-xl border px-3 py-2 text-xs studio-input" />
+                <label for="authEmailInput" class="block font-semibold mb-1">Correo electrónico *</label>
+                <input id="authEmailInput" type="email" required placeholder="ejemplo@correo.com" class="w-full rounded-xl border px-3 py-2 text-xs studio-input" />
               </div>
               <div>
                 <label for="authPassInput" class="block font-semibold mb-1">Contraseña *</label>
@@ -1579,12 +1667,17 @@
             </div>
             <button id="authSubmitBtn" type="submit" class="w-full rounded-xl bg-emerald-700 py-2 text-xs font-semibold text-white">Entrar a mi cuenta</button>
           </form>
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button type="button" data-action="google-oauth-login" class="rounded-xl border px-3 py-2 font-semibold studio-btn">Continuar con Google</button>
+            <button type="button" data-action="send-magic-link-profile" class="rounded-xl border px-3 py-2 font-semibold studio-btn">Enviar enlace directo</button>
+          </div>
+          <button type="button" data-action="recover-password-profile" class="text-[11px] font-semibold text-emerald-700 hover:underline">¿Olvidaste tu contraseña? Recuperar por correo</button>
         </div>
 
-        <!-- Preferencias del Músico (de Piano Acordes) -->
+        <!-- Preferencias del Músico vinculadas al Perfil -->
         <div class="rounded-xl border p-4 space-y-3">
           <h4 class="text-xs font-bold uppercase tracking-wider studio-muted">Preferencias del Músico</h4>
-          <div class="grid grid-cols-2 gap-2.5">
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             <div>
               <label for="prefNotationSelect" class="block font-semibold mb-1">Notación</label>
               <select id="prefNotationSelect" class="w-full rounded-xl border px-2.5 py-1.5 studio-input">
@@ -1601,6 +1694,14 @@
               </select>
             </div>
             <div>
+              <label for="prefSimplifyLevelSelect" class="block font-semibold mb-1">Simplificar acordes</label>
+              <select id="prefSimplifyLevelSelect" class="w-full rounded-xl border px-2.5 py-1.5 studio-input">
+                <option value="0">Completo (original)</option>
+                <option value="1">Básico (sin 7mas/9nas)</option>
+                <option value="2">Triadas simples</option>
+              </select>
+            </div>
+            <div>
               <label for="prefFontSizeInput" class="block font-semibold mb-1">Letra base (px)</label>
               <input id="prefFontSizeInput" type="number" min="12" max="28" value="17" class="w-full rounded-xl border px-2.5 py-1.5 studio-input" />
             </div>
@@ -1608,27 +1709,50 @@
               <label for="prefScrollSpeedInput" class="block font-semibold mb-1">Auto-scroll (1–10)</label>
               <input id="prefScrollSpeedInput" type="number" min="1" max="10" value="2" class="w-full rounded-xl border px-2.5 py-1.5 studio-input" />
             </div>
+            <div>
+              <label for="prefPianoVolumeInput" class="block font-semibold mb-1">Volumen Piano</label>
+              <input id="prefPianoVolumeInput" type="range" min="0" max="100" value="75" class="w-full accent-emerald-700 mt-1.5" />
+            </div>
           </div>
-          <div class="space-y-1.5">
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input id="prefAutoStageLockChk" type="checkbox" class="rounded" />
-              <span>Activar Bloqueo de escenario en Pantalla completa o Medley</span>
-            </label>
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input id="prefDeviceReadOnlyChk" type="checkbox" class="rounded" />
-              <span><strong>Modo solo lectura</strong> en este dispositivo</span>
-            </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="prefPianoAudioChk" type="checkbox" class="rounded" checked />
+            <span>Audio del teclado piano activado en Acordes</span>
+          </label>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" data-action="save-musician-prefs" class="flex-1 rounded-xl bg-emerald-700 py-2 px-3 text-xs font-semibold text-white">Guardar preferencias</button>
+            <button type="button" data-action="prepare-offline-profile" class="rounded-xl border px-3 py-2 text-xs font-semibold studio-btn">Preparar modo sin internet</button>
+            <button type="button" data-action="show-profile-migration-qr" class="rounded-xl border px-3 py-2 text-xs font-semibold studio-btn">QR de migración</button>
           </div>
-          <button type="button" data-action="save-musician-prefs" class="w-full rounded-xl bg-emerald-700 py-2 text-xs font-semibold text-white">Guardar preferencias del músico</button>
+        </div>
+      </div>
+
+      <!-- Tab 2: Nube y Respaldo -->
+      <div id="profileTabCloud" class="hidden space-y-4 text-xs max-h-[72vh] overflow-y-auto pr-1">
+        <!-- Estado de sincronización automática -->
+        <div class="rounded-xl border p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-sm font-bold">Sincronización en Tiempo Real</h4>
+            <span id="cloudSyncStatusBadge" class="rounded-lg bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-700">Solo local</span>
+          </div>
+          <p class="studio-muted">Guarda automáticamente tus acordes, letras, medleys, notas privadas, tonos personales, contactos y apariencia (las partituras PDF/WebP permanecen locales para mantener la nube rápida).</p>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="requireLoginOnBootChk" type="checkbox" class="rounded" />
+            <span>Mostrar pantalla de bienvenida (Invitado / Cuenta) al abrir la app</span>
+          </label>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" data-action="supabase-push" class="rounded-xl bg-emerald-700 px-3.5 py-2 font-semibold text-white">Sincronizar ahora</button>
+            <button type="button" data-action="supabase-pull" class="rounded-xl border px-3.5 py-2 font-semibold studio-btn">Descargar de la nube</button>
+          </div>
         </div>
 
-        <!-- Respaldo Rápido -->
-        <div class="rounded-xl border p-4 space-y-2.5">
-          <h4 class="text-xs font-bold uppercase tracking-wider studio-muted">Respaldo Local</h4>
+        <!-- Respaldos, Cancionero PDF y Restauración -->
+        <div class="rounded-xl border p-4 space-y-3">
+          <h4 class="text-sm font-bold">Respaldos y Cancionero</h4>
           <div class="flex flex-wrap gap-2">
-            <button type="button" data-action="export-backup-json" class="rounded-xl bg-emerald-700 px-3.5 py-2 font-semibold text-white">Descargar JSON</button>
-            <button type="button" data-action="export-all-txt" class="rounded-xl border px-3.5 py-2 font-semibold studio-btn">Exportar todo en .TXT</button>
-            <button type="button" data-action="trigger-restore-json" class="rounded-xl border px-3.5 py-2 font-semibold studio-btn">Restaurar JSON</button>
+            <button type="button" data-action="export-backup-json" class="rounded-xl bg-emerald-700 px-3.5 py-2 font-semibold text-white">Respaldo .JSON (ligero)</button>
+            <button type="button" data-action="export-backup-zip" class="rounded-xl border px-3.5 py-2 font-semibold studio-btn">Respaldo .ZIP (con partituras)</button>
+            <button type="button" data-action="trigger-restore-json" class="rounded-xl border px-3.5 py-2 font-semibold studio-btn">Restaurar respaldo</button>
+            <button type="button" data-action="export-songbook-pdf" class="rounded-xl border px-3.5 py-2 font-semibold text-emerald-700 studio-btn">Cancionero imprimible (PDF)</button>
           </div>
           <div class="flex items-center justify-between gap-2 pt-1">
             <label for="backupReminderDaysSelect" class="font-semibold studio-muted">Recordatorio de respaldo:</label>
@@ -1636,45 +1760,61 @@
               <option value="0">Desactivado</option>
               <option value="7">Cada 7 días</option>
               <option value="30">Cada 30 días</option>
-              <option value="90">Cada 90 días</option>
             </select>
           </div>
         </div>
-      </div>
 
-      <!-- Tab 2: Nube Supabase & Clave IA OMR -->
-      <div id="profileTabCloud" class="hidden space-y-4 text-xs">
-        <div class="rounded-xl border p-4 space-y-3">
-          <h4 class="text-sm font-bold">Sincronización Supabase &amp; Clave IA OMR</h4>
-          <p class="studio-muted">Conecta tu proyecto de Supabase para sincronizar acordes, partituras y letras entre PC, tablet y celular.</p>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label for="supabaseUrlInput" class="block font-semibold mb-1">Supabase Project URL</label>
-              <input id="supabaseUrlInput" type="url" placeholder="https://xyz.supabase.co" class="w-full rounded-xl border px-3 py-1.5 studio-input" />
+        <!-- Configuración técnica avanzada (Híbrido: Cloudflare por defecto + override opcional) -->
+        <details class="rounded-xl border p-3.5 studio-subpanel">
+          <summary class="cursor-pointer font-semibold studio-muted select-none">Conexión técnica avanzada (Supabase / Gemini API Key)</summary>
+          <div class="space-y-3 pt-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label for="supabaseUrlInput" class="block font-semibold mb-1">Supabase Project URL (opc.)</label>
+                <input id="supabaseUrlInput" type="url" placeholder="Usa Cloudflare si está vacío" class="w-full rounded-xl border px-3 py-1.5 studio-input" />
+              </div>
+              <div>
+                <label for="supabaseKeyInput" class="block font-semibold mb-1">Supabase Anon Key (opc.)</label>
+                <input id="supabaseKeyInput" type="password" placeholder="Usa Cloudflare si está vacío" class="w-full rounded-xl border px-3 py-1.5 studio-input" />
+              </div>
+              <div>
+                <label for="supabaseProfileInput" class="block font-semibold mb-1">ID de respaldo manual</label>
+                <input id="supabaseProfileInput" type="text" placeholder="ej. atril-principal" class="w-full rounded-xl border px-3 py-1.5 studio-input" />
+              </div>
+              <div>
+                <label for="customGeminiKeyInput" class="block font-semibold mb-1">Gemini API Key personal (opc.)</label>
+                <input id="customGeminiKeyInput" type="password" placeholder="Usa env de Cloudflare si está vacío" class="w-full rounded-xl border px-3 py-1.5 studio-input" />
+              </div>
             </div>
-            <div>
-              <label for="supabaseKeyInput" class="block font-semibold mb-1">Supabase Anon Key</label>
-              <input id="supabaseKeyInput" type="password" placeholder="eyJhbGciOi..." class="w-full rounded-xl border px-3 py-1.5 studio-input" />
-            </div>
-            <div>
-              <label for="supabaseProfileInput" class="block font-semibold mb-1">ID de Perfil / Banda</label>
-              <input id="supabaseProfileInput" type="text" placeholder="ej. ministerio-central" class="w-full rounded-xl border px-3 py-1.5 studio-input" />
-            </div>
-            <div>
-              <label for="customGeminiKeyInput" class="block font-semibold mb-1">Gemini API Key (opcional)</label>
-              <input id="customGeminiKeyInput" type="password" placeholder="Usa env de Cloudflare si está vacío" class="w-full rounded-xl border px-3 py-1.5 studio-input" />
-            </div>
+            <button type="button" data-action="save-cloud-settings" class="rounded-xl border px-3.5 py-1.5 font-semibold studio-btn">Guardar ajustes avanzados</button>
           </div>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input id="requireLoginOnBootChk" type="checkbox" class="rounded" />
-            <span>Pedir inicio de sesión al abrir la aplicación</span>
-          </label>
-          <div class="flex flex-wrap gap-2">
-            <button type="button" data-action="save-cloud-settings" class="rounded-xl border px-3.5 py-1.5 font-semibold studio-btn">Guardar credenciales</button>
-            <button type="button" data-action="supabase-push" class="rounded-xl bg-emerald-700 px-3.5 py-1.5 font-semibold text-white">Subir a Supabase</button>
-            <button type="button" data-action="supabase-pull" class="rounded-xl border px-3.5 py-1.5 font-semibold studio-btn">Descargar de Supabase</button>
-          </div>
-        </div>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Resolución de Conflictos Nube vs Local -->
+  <div id="syncConflictModal" class="fixed inset-0 z-[75] hidden items-center justify-center bg-black/65 p-4" role="dialog" aria-modal="true">
+    <div class="studio-sheet w-full max-w-md rounded-2xl border p-5 shadow-2xl space-y-3 text-xs">
+      <h3 class="text-base font-extrabold">Diferencias entre este dispositivo y la nube</h3>
+      <p id="syncConflictDesc" class="studio-muted">Se detectaron cambios sin sincronizar en este dispositivo y una versión distinta en la nube. ¿Qué prefieres hacer?</p>
+      <div class="space-y-2 pt-1">
+        <button type="button" data-action="resolve-conflict-local" class="w-full rounded-xl bg-emerald-700 py-2 font-semibold text-white">Conservar lo de este dispositivo y subirlo</button>
+        <button type="button" data-action="resolve-conflict-cloud" class="w-full rounded-xl border py-2 font-semibold studio-btn">Usar lo de la nube (reemplazar local)</button>
+        <button type="button" data-action="resolve-conflict-duplicate" class="w-full rounded-xl border py-2 font-semibold text-emerald-700 studio-btn">Fusionar y duplicar las canciones distintas</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Elección al Restaurar Respaldo (Reemplazar o Fusionar) -->
+  <div id="restoreChoiceModal" class="fixed inset-0 z-[75] hidden items-center justify-center bg-black/65 p-4" role="dialog" aria-modal="true">
+    <div class="studio-sheet w-full max-w-md rounded-2xl border p-5 shadow-2xl space-y-3 text-xs">
+      <h3 class="text-base font-extrabold">¿Cómo quieres restaurar este respaldo?</h3>
+      <p id="restoreChoiceDesc" class="studio-muted">Elige si deseas reemplazar todo tu repertorio actual o combinarlo sin perder las canciones nuevas.</p>
+      <div class="space-y-2 pt-1">
+        <button type="button" data-action="confirm-restore-merge" class="w-full rounded-xl bg-emerald-700 py-2 font-semibold text-white">Fusionar sin borrar las canciones nuevas</button>
+        <button type="button" data-action="confirm-restore-replace" class="w-full rounded-xl border py-2 font-semibold text-red-600 studio-btn">Reemplazar todo por el respaldo</button>
+        <button type="button" data-action="close-restore-choice" class="w-full rounded-xl border py-2 font-semibold studio-btn">Cancelar</button>
       </div>
     </div>
   </div>
