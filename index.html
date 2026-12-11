@@ -1,0 +1,1022 @@
+<!DOCTYPE html>
+<html lang="es" class="theme-warm">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#d97706" />
+  <meta name="description" content="Atril Digital — Estudio Musical & Escenario PWA para acordes, partituras WebP/OMR y almacén de letras offline." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Atril Digital — Estudio &amp; Escenario</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-amber-500/20">
+
+  <!-- Overlay Global Drag & Drop (#globalDropOverlay) -->
+  <div id="globalDropOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-stone-950/80 backdrop-blur-sm p-6" aria-hidden="true">
+    <div class="max-w-lg w-full rounded-2xl border-2 border-dashed border-amber-400 bg-stone-900/95 p-8 text-center text-stone-100 shadow-2xl pointer-events-none">
+      <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-400">
+        <i data-lucide="upload-cloud" class="h-8 w-8"></i>
+      </div>
+      <h2 class="text-xl font-bold tracking-tight">Suelta tus archivos musicales aquí</h2>
+      <p class="mt-2 text-sm text-stone-300">
+        Enrutamiento inteligente a <strong>Acordes</strong>, <strong>Partituras WebP/OMR</strong> o <strong>Letras</strong> (.txt, .cho, .docx, .odt, .sdocx, .pdf, .musicxml, .mxl, .mid, .csv, .xlsx, .zip, fotos).
+      </p>
+    </div>
+  </div>
+
+  <!-- Input de archivo oculto universal -->
+  <input id="universalFileInput" type="file" multiple class="hidden" accept=".txt,.cho,.chordpro,.crd,.pro,.md,.docx,.odt,.sdocx,.pdf,.rtf,.html,.htm,.csv,.xlsx,.zip,.musicxml,.mxl,.xml,.mid,.midi,image/*" />
+  <input id="backupRestoreInput" type="file" class="hidden" accept=".json,application/json" />
+
+  <!-- Header Principal -->
+  <header id="appHeader" class="studio-surface sticky top-0 z-30 border-b px-3 sm:px-5 py-2.5 no-print">
+    <div class="mx-auto flex max-w-[1600px] items-center justify-between gap-2">
+      <!-- Izquierda: Menú móvil, Colapso escritorio y Marca -->
+      <div class="flex items-center gap-2">
+        <button id="mobileSidebarBtn" type="button" data-action="toggle-mobile-sidebar" class="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-xl border studio-btn" title="Abrir biblioteca" aria-label="Abrir biblioteca">
+          <i id="mobileSidebarIcon" data-lucide="menu" class="h-5 w-5"></i>
+        </button>
+
+        <button id="desktopSidebarToggleBtn" type="button" data-action="toggle-desktop-sidebar" class="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-xl border studio-btn" title="Mostrar u ocultar panel lateral" aria-label="Alternar barra lateral">
+          <i id="desktopSidebarIcon" data-lucide="panel-left-close" class="h-4 w-4"></i>
+        </button>
+
+        <button id="brandHomeBtn" type="button" data-action="switch-mode" data-mode="hub" class="flex items-center gap-2.5 rounded-xl px-1.5 py-1 text-left transition hover:opacity-90">
+          <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-600 text-white shadow-sm">
+            <i data-lucide="music-2" class="h-5 w-5"></i>
+          </span>
+          <div>
+            <span class="block text-sm sm:text-base font-bold leading-tight tracking-tight">Atril Digital</span>
+            <span id="activeStatusBadge" class="block text-[11px] studio-muted leading-none">Estudio &amp; Escenario</span>
+          </div>
+        </button>
+      </div>
+
+      <!-- Centro (Escritorio >= 1024px): Barra segmentada de modos -->
+      <nav aria-label="Espacios de trabajo" class="hidden lg:flex items-center rounded-xl border p-1 studio-segmented">
+        <button type="button" data-action="switch-mode" data-mode="hub" data-nav-mode="hub" class="nav-tab-btn flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition">
+          <i data-lucide="layout-grid" class="h-4 w-4"></i>
+          <span>Inicio</span>
+        </button>
+        <button type="button" data-action="switch-mode" data-mode="songs" data-nav-mode="songs" class="nav-tab-btn flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition">
+          <i data-lucide="piano" class="h-4 w-4"></i>
+          <span>Acordes</span>
+        </button>
+        <button type="button" data-action="switch-mode" data-mode="scores" data-nav-mode="scores" class="nav-tab-btn flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition">
+          <i data-lucide="file-music" class="h-4 w-4"></i>
+          <span>Partituras</span>
+        </button>
+        <button type="button" data-action="switch-mode" data-mode="lyrics" data-nav-mode="lyrics" class="nav-tab-btn flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition">
+          <i data-lucide="align-left" class="h-4 w-4"></i>
+          <span>Letras</span>
+        </button>
+      </nav>
+
+      <!-- Derecha: Modo Ensayo, Bloqueo Escenario, Tema, Instalar PWA y Ajustes -->
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button id="installPwaBtn" type="button" data-action="install-pwa" class="hidden items-center gap-1.5 rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-amber-700">
+          <i data-lucide="download" class="h-3.5 w-3.5"></i>
+          <span class="hidden sm:inline">Instalar</span>
+        </button>
+
+        <button id="rehearsalModeBtn" type="button" data-action="toggle-rehearsal" class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium studio-btn" title="Modo Ensayo (enfoca la hoja y oculta distracciones)">
+          <i id="rehearsalModeIcon" data-lucide="sparkles" class="h-4 w-4"></i>
+          <span class="hidden xl:inline">Ensayo</span>
+        </button>
+
+        <button id="stageLockBtn" type="button" data-action="toggle-stage-lock" class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium studio-btn" title="Bloqueo de Escenario (impide ediciones o borrados accidentales en vivo)">
+          <i id="stageLockIcon" data-lucide="unlock" class="h-4 w-4"></i>
+          <span id="stageLockLabel" class="hidden sm:inline">Escenario</span>
+        </button>
+
+        <button id="themeCycleBtn" type="button" data-action="cycle-theme" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border studio-btn" title="Cambiar tema de papel (Ahuesado / OLED / Alto Contraste)" aria-label="Cambiar tema visual">
+          <i id="themeCycleIcon" data-lucide="sun-medium" class="h-4 w-4"></i>
+        </button>
+
+        <button id="openSettingsBtn" type="button" data-action="open-settings-modal" data-stage-hide="true" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border studio-btn" title="Respaldo, Papelera y Nube Supabase" aria-label="Configuración y respaldo">
+          <i data-lucide="settings-2" class="h-4 w-4"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Layout Central -->
+  <div class="mx-auto flex w-full max-w-[1600px] flex-1 relative">
+    <!-- Backdrop para Sidebar en Móvil/Tablet (< 1024px) -->
+    <div id="mobileSidebarBackdrop" data-action="close-mobile-sidebar" class="fixed inset-0 z-30 hidden bg-black/60 backdrop-blur-xs lg:hidden"></div>
+
+    <!-- Sidebar Contextual Independiente -->
+    <aside id="appSidebar" aria-label="Biblioteca lateral" class="studio-surface fixed inset-y-0 left-0 z-40 flex w-80 max-w-[88vw] -translate-x-full flex-col border-r transition-transform duration-200 lg:static lg:z-10 lg:translate-x-0 no-print">
+      <!-- Encabezado contextual obligatorio (#sidebarListHeader) -->
+      <div id="sidebarListHeader" class="flex items-center justify-between border-b px-4 py-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span id="sidebarColorDot" class="h-3 w-3 shrink-0 rounded-full bg-amber-500"></span>
+          <div class="truncate">
+            <h2 id="sidebarModeTitle" class="truncate text-sm font-bold tracking-tight">Alabanzas y Acordes</h2>
+            <p id="sidebarCountText" class="text-[11px] studio-muted">0 elementos</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1">
+          <button id="sidebarQuickAddBtn" type="button" data-action="sidebar-quick-add" data-stage-hide="true" class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-amber-600 text-white shadow-xs hover:bg-amber-700 transition" title="Crear nuevo en esta sección" aria-label="Crear elemento">
+            <i data-lucide="plus" class="h-4 w-4"></i>
+          </button>
+          <button type="button" data-action="close-mobile-sidebar" class="lg:hidden inline-flex h-8 w-8 items-center justify-center rounded-lg border studio-btn" aria-label="Cerrar panel">
+            <i data-lucide="x" class="h-4 w-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Buscador y Pestañas Rápidas (Todos / Favoritas / Recientes) aisladas por state.modeUi -->
+      <div class="border-b px-3 py-2.5 space-y-2">
+        <div class="relative">
+          <i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 studio-muted"></i>
+          <input id="sidebarSearchInput" type="search" placeholder="Buscar en esta sección..." class="w-full rounded-xl border py-1.5 pl-9 pr-8 text-sm studio-input" autocomplete="off" />
+          <button id="clearSearchBtn" type="button" data-action="clear-sidebar-search" class="hidden absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 studio-muted hover:opacity-80" aria-label="Limpiar búsqueda">
+            <i data-lucide="x-circle" class="h-4 w-4"></i>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-1 rounded-xl border p-1 studio-segmented text-xs">
+          <button type="button" data-action="set-mode-filter" data-filter="all" class="mode-filter-btn rounded-lg py-1 font-medium transition">Todos</button>
+          <button type="button" data-action="set-mode-filter" data-filter="favorites" class="mode-filter-btn rounded-lg py-1 font-medium transition">♥ Favoritas</button>
+          <button type="button" data-action="set-mode-filter" data-filter="recent" class="mode-filter-btn rounded-lg py-1 font-medium transition">Recientes</button>
+        </div>
+
+        <!-- Paneles secundarios COLAPSADOS POR DEFECTO: Orden y filtro / Carpetas -->
+        <div class="flex items-center justify-between gap-1.5 pt-0.5">
+          <button id="toggleFilterPanelBtn" type="button" data-action="toggle-collapse" data-target="sidebarFilterPanel" class="flex flex-1 items-center justify-between rounded-lg border px-2.5 py-1 text-xs studio-btn">
+            <span class="flex items-center gap-1.5"><i data-lucide="sliders-horizontal" class="h-3.5 w-3.5"></i> Orden y filtro</span>
+            <i data-lucide="chevron-down" class="h-3.5 w-3.5"></i>
+          </button>
+          <button id="toggleFoldersPanelBtn" type="button" data-action="toggle-collapse" data-target="sidebarFoldersPanel" class="flex flex-1 items-center justify-between rounded-lg border px-2.5 py-1 text-xs studio-btn">
+            <span class="flex items-center gap-1.5"><i data-lucide="folder" class="h-3.5 w-3.5"></i> Carpetas</span>
+            <i data-lucide="chevron-down" class="h-3.5 w-3.5"></i>
+          </button>
+        </div>
+
+        <!-- Panel Colapsado: Orden y filtro de origen -->
+        <div id="sidebarFilterPanel" class="hidden rounded-xl border p-2.5 space-y-2 text-xs studio-subpanel">
+          <div>
+            <label for="sidebarSortSelect" class="block mb-1 font-semibold studio-muted">Ordenar por</label>
+            <select id="sidebarSortSelect" class="w-full rounded-lg border px-2 py-1.5 text-xs studio-input">
+              <option value="title-asc">Título (A → Z)</option>
+              <option value="title-desc">Título (Z → A)</option>
+              <option value="updated-desc">Modificados recientemente</option>
+              <option value="created-desc">Más nuevos primero</option>
+            </select>
+          </div>
+          <div>
+            <label for="sidebarSourceSelect" class="block mb-1 font-semibold studio-muted">Origen / Formato</label>
+            <select id="sidebarSourceSelect" class="w-full rounded-lg border px-2 py-1.5 text-xs studio-input">
+              <option value="all">Todos los orígenes</option>
+              <option value="manual">Creados en estudio</option>
+              <option value="imported">Archivo / OCR / Web</option>
+              <option value="omr">Lector OMR / MusicXML / MIDI</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Panel Colapsado: Carpetas independientes por modo -->
+        <div id="sidebarFoldersPanel" class="hidden rounded-xl border p-2.5 space-y-2 text-xs studio-subpanel">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold studio-muted">Carpetas de la sección</span>
+            <button type="button" data-action="create-folder" data-stage-hide="true" class="inline-flex items-center gap-1 rounded-md bg-amber-600/15 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-600/25">
+              <i data-lucide="folder-plus" class="h-3.5 w-3.5"></i> Nueva
+            </button>
+          </div>
+          <div id="sidebarFolderChips" class="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto"></div>
+        </div>
+      </div>
+
+      <!-- 3 Contenedores de Listado ESTRICTAMENTE INDEPENDIENTES -->
+      <div id="sidebarScrollViewport" class="flex-1 overflow-y-auto pb-20 lg:pb-6">
+        <ul id="songList" class="divide-y p-2 space-y-1" aria-label="Listado de Alabanzas y Acordes"></ul>
+        <ul id="scoreList" class="hidden divide-y p-2 space-y-1" aria-label="Listado de Partituras PDF y WebP"></ul>
+        <ul id="lyricList" class="hidden divide-y p-2 space-y-1" aria-label="Listado de Almacén de Letras"></ul>
+      </div>
+    </aside>
+
+    <!-- Área Principal de Vistas -->
+    <main id="mainWorkspace" class="flex-1 min-w-0 overflow-y-auto pb-20 lg:pb-6">
+
+      <!-- ========================================================= -->
+      <!-- VISTA 1: INICIO (HUB)                                     -->
+      <!-- ========================================================= -->
+      <section id="hubView" class="mx-auto max-w-5xl p-4 sm:p-6 lg:p-8 space-y-6 pb-20 lg:pb-6">
+        <!-- Banner de Carga Universal + Drag & Drop -->
+        <div id="hubUploadBanner" class="studio-sheet relative overflow-hidden rounded-2xl border p-6 sm:p-8 shadow-xs">
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+            <div class="space-y-2 max-w-xl">
+              <span class="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-700">
+                <i data-lucide="wand-2" class="h-3.5 w-3.5"></i> Enrutador Musical Inteligente
+              </span>
+              <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Tu Atril Digital listo para ensayo y escenario</h1>
+              <p class="text-sm studio-muted">
+                Arrastra o carga archivos <code>.txt</code>, <code>.cho</code>, <code>.docx</code>, <code>.odt</code>, <code>.sdocx</code> (Samsung Notes), <code>.pdf</code>, <code>.musicxml</code>, <code>.mxl</code>, <code>.mid</code>, <code>.csv</code>, <code>.xlsx</code>, <code>.zip</code> o fotos con OCR.
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5" data-stage-hide="true">
+              <button type="button" data-action="trigger-universal-upload" class="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-700 transition">
+                <i data-lucide="folder-up" class="h-4 w-4"></i>
+                <span>Importar Archivos</span>
+              </button>
+              <button type="button" data-action="open-ocr-modal" class="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold studio-btn">
+                <i data-lucide="scan-text" class="h-4 w-4"></i>
+                <span>Escáner OCR</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3 Tarjetas de Acceso Independientes con Contadores Dinámicos -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <!-- Tarjeta Acordes -->
+          <div class="studio-sheet rounded-2xl border p-5 flex flex-col justify-between gap-4 hover:border-amber-500/60 transition">
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600">
+                  <i data-lucide="piano" class="h-6 w-6"></i>
+                </span>
+                <span id="hubSongsCount" class="rounded-full border px-2.5 py-0.5 text-xs font-bold">0 canciones</span>
+              </div>
+              <h2 class="text-lg font-bold">Acordes</h2>
+              <p class="text-xs studio-muted leading-relaxed">
+                Visor con acordes alineados sobre la letra, transposición instantánea, piano SVG con inversiones y sonido real, metrónomo y Medleys.
+              </p>
+            </div>
+            <div class="flex items-center gap-2 pt-1">
+              <button type="button" data-action="switch-mode" data-mode="songs" class="flex-1 rounded-xl bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-700 transition">
+                Abrir Acordes
+              </button>
+              <button type="button" data-action="new-song-direct" data-stage-hide="true" class="rounded-xl border px-3 py-2 text-xs font-semibold studio-btn" title="Nueva canción con acordes">
+                + Nueva
+              </button>
+            </div>
+          </div>
+
+          <!-- Tarjeta Partituras -->
+          <div class="studio-sheet rounded-2xl border p-5 flex flex-col justify-between gap-4 hover:border-sky-500/60 transition">
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-500/15 text-sky-600">
+                  <i data-lucide="file-music" class="h-6 w-6"></i>
+                </span>
+                <span id="hubScoresCount" class="rounded-full border px-2.5 py-0.5 text-xs font-bold">0 partituras</span>
+              </div>
+              <h2 class="text-lg font-bold">Partituras &amp; OMR</h2>
+              <p class="text-xs studio-muted leading-relaxed">
+                Paquetes PDF/fotos comprimidos a WebP en IndexedDB, capa de acordes transponibles con deshacer y lector OMR / MusicXML / MIDI en 3 pasos.
+              </p>
+            </div>
+            <div class="flex items-center gap-2 pt-1">
+              <button type="button" data-action="switch-mode" data-mode="scores" class="flex-1 rounded-xl bg-sky-600 px-3 py-2 text-xs font-semibold text-white hover:bg-sky-700 transition">
+                Abrir Partituras
+              </button>
+              <button type="button" data-action="open-omr-wizard" data-stage-hide="true" class="rounded-xl border px-3 py-2 text-xs font-semibold studio-btn" title="Lector OMR / MusicXML / MIDI">
+                OMR 3 Pasos
+              </button>
+            </div>
+          </div>
+
+          <!-- Tarjeta Letras -->
+          <div class="studio-sheet rounded-2xl border p-5 flex flex-col justify-between gap-4 hover:border-emerald-500/60 transition">
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600">
+                  <i data-lucide="align-left" class="h-6 w-6"></i>
+                </span>
+                <span id="hubLyricsCount" class="rounded-full border px-2.5 py-0.5 text-xs font-bold">0 letras</span>
+              </div>
+              <h2 class="text-lg font-bold">Almacén de Letras</h2>
+              <p class="text-xs studio-muted leading-relaxed">
+                Repositorio limpio sin acordes para cantantes y proyección, con copiado rápido y envío directo para colocar acordes en el módulo de Acordes.
+              </p>
+            </div>
+            <div class="flex items-center gap-2 pt-1">
+              <button type="button" data-action="switch-mode" data-mode="lyrics" class="flex-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 transition">
+                Abrir Letras
+              </button>
+              <button type="button" data-action="new-lyric-direct" data-stage-hide="true" class="rounded-xl border px-3 py-2 text-xs font-semibold studio-btn" title="Nueva letra limpia">
+                + Nueva
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Buscador y Extractor Web Rápido -->
+        <div class="studio-sheet rounded-2xl border p-5 sm:p-6 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold flex items-center gap-2">
+                <i data-lucide="globe" class="h-4 w-4 text-amber-600"></i>
+                <span>Buscador y Extractor Web Rápido</span>
+              </h2>
+              <p class="text-xs studio-muted">Busca letras por título o artista, o pega directamente una URL pública con letra/cifrado.</p>
+            </div>
+          </div>
+
+          <form id="hubWebSearchForm" class="flex flex-col sm:flex-row gap-2">
+            <input id="hubWebSearchInput" type="text" placeholder="Ej. Sublime Gracia, Way Maker o pega https://..." class="flex-1 rounded-xl border px-3.5 py-2.5 text-sm studio-input" />
+            <button id="hubWebSearchBtn" type="submit" class="inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 text-white dark:bg-amber-600 px-5 py-2.5 text-sm font-semibold hover:opacity-90 transition">
+              <i data-lucide="search" class="h-4 w-4"></i>
+              <span>Buscar / Extraer</span>
+            </button>
+          </form>
+
+          <div id="hubWebResultsContainer" class="hidden space-y-2 pt-2"></div>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- VISTA 2: ACORDES (ANTES TECLADO)                          -->
+      <!-- ========================================================= -->
+      <section id="songsView" class="hidden mx-auto max-w-4xl p-3 sm:p-6 space-y-4 pb-20 lg:pb-6">
+        <!-- Barra activa de Medley si se está reproduciendo uno -->
+        <div id="activeMedleyBar" class="hidden rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 flex-wrap items-center justify-between gap-2 no-print">
+          <div class="flex items-center gap-2 text-xs sm:text-sm font-semibold">
+            <i data-lucide="list-music" class="h-4 w-4 text-amber-600"></i>
+            <span id="activeMedleyTitle">Medley activo</span>
+            <span id="activeMedleyStep" class="rounded-full bg-amber-600 px-2 py-0.5 text-[11px] text-white">1 / 1</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" data-action="medley-prev" class="rounded-lg border px-2.5 py-1 text-xs font-semibold studio-btn">← Anterior</button>
+            <button type="button" data-action="medley-next" class="rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700">Siguiente →</button>
+            <button type="button" data-action="medley-exit" class="rounded-lg border px-2 py-1 text-xs studio-btn" title="Salir del Medley">✕</button>
+          </div>
+        </div>
+
+        <!-- Cabecera y Controles Principales de la Canción -->
+        <div id="songHeaderCard" class="studio-sheet rounded-2xl border p-4 sm:p-5 space-y-3 no-print">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <h1 id="songViewerTitle" class="text-xl sm:text-2xl font-extrabold tracking-tight truncate">Selecciona una canción</h1>
+                <span id="songKeyBadge" class="rounded-lg bg-amber-500/15 px-2.5 py-0.5 text-xs font-bold text-amber-700">Tono: C</span>
+              </div>
+              <p id="songViewerMeta" class="text-xs studio-muted mt-0.5">—</p>
+            </div>
+
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button id="songFavBtn" type="button" data-action="toggle-song-favorite" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border text-base studio-btn" title="Marcar favorita" aria-label="Favorita">♡</button>
+
+              <select id="songFolderQuickSelect" aria-label="Carpeta de la canción" data-stage-hide="true" class="h-9 rounded-xl border px-2.5 text-xs studio-input">
+                <option value="">Sin carpeta</option>
+              </select>
+
+              <button type="button" data-action="open-medley-modal" class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold studio-btn" title="Creador y reproductor de Medleys">
+                <i data-lucide="list-music" class="h-4 w-4"></i>
+                <span>Medleys</span>
+              </button>
+
+              <button type="button" data-action="edit-current-song" data-stage-hide="true" class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold studio-btn">
+                <i data-lucide="pencil" class="h-3.5 w-3.5"></i>
+                <span>Editar</span>
+              </button>
+
+              <button type="button" data-action="delete-current-song" data-stage-hide="true" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border text-red-600 studio-btn" title="Enviar a papelera" aria-label="Eliminar canción">
+                <i data-lucide="trash-2" class="h-4 w-4"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Fila de Transposición Instantánea (- / + / Reset), Notación y Herramientas Plegables -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <!-- Transposición -->
+              <div class="inline-flex items-center rounded-xl border p-0.5 studio-segmented">
+                <button type="button" data-action="transpose-step" data-step="-1" class="h-8 w-8 rounded-lg text-sm font-bold hover:bg-amber-500/15 transition" title="Bajar 1 semitono">−</button>
+                <span id="songTransposeLabel" class="px-2.5 text-xs font-bold min-w-[52px] text-center">0 st</span>
+                <button type="button" data-action="transpose-step" data-step="1" class="h-8 w-8 rounded-lg text-sm font-bold hover:bg-amber-500/15 transition" title="Subir 1 semitono">+</button>
+                <button type="button" data-action="transpose-reset" class="rounded-lg px-2 py-1 text-[11px] font-semibold studio-muted hover:opacity-100">Reset</button>
+              </div>
+
+              <!-- Cambio Americano / Latino -->
+              <button id="notationToggleBtn" type="button" data-action="toggle-notation" class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold studio-btn" title="Alternar C D E / Do Re Mi">
+                <i data-lucide="languages" class="h-3.5 w-3.5"></i>
+                <span id="notationToggleLabel">C D E</span>
+              </button>
+
+              <!-- Auto-scroll rápido -->
+              <button id="autoScrollToggleBtn" type="button" data-action="toggle-autoscroll" class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold studio-btn">
+                <i id="autoScrollIcon" data-lucide="play" class="h-3.5 w-3.5"></i>
+                <span>Scroll</span>
+              </button>
+
+              <!-- Metrónomo rápido -->
+              <button id="metronomeToggleBtn" type="button" data-action="toggle-metronome" class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold studio-btn">
+                <i id="metronomeIcon" data-lucide="activity" class="h-3.5 w-3.5"></i>
+                <span id="metronomeBpmBadge">100 BPM</span>
+              </button>
+            </div>
+
+            <!-- Botón de Herramientas de Lectura (COLAPSADAS POR DEFECTO) -->
+            <button id="readingToolsToggleBtn" type="button" data-action="toggle-collapse" data-target="readingToolsPanel" class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold studio-btn">
+              <i data-lucide="sliders-vertical" class="h-3.5 w-3.5"></i>
+              <span>Herramientas de lectura</span>
+              <i data-lucide="chevron-down" class="h-3.5 w-3.5"></i>
+            </button>
+          </div>
+
+          <!-- Panel Plegable: Herramientas de lectura (Colapsado por defecto) -->
+          <div id="readingToolsPanel" class="hidden rounded-xl border p-3.5 studio-subpanel space-y-3 text-xs">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <!-- Tamaño de fuente -->
+              <div>
+                <label for="fontSizeRange" class="flex justify-between font-semibold mb-1">
+                  <span>Tamaño fuente</span>
+                  <span id="fontSizeValue">17 px</span>
+                </label>
+                <input id="fontSizeRange" type="range" min="13" max="28" step="1" value="17" class="w-full accent-amber-600" />
+              </div>
+
+              <!-- Interlineado -->
+              <div>
+                <label for="lineHeightRange" class="flex justify-between font-semibold mb-1">
+                  <span>Interlineado</span>
+                  <span id="lineHeightValue">1.65</span>
+                </label>
+                <input id="lineHeightRange" type="range" min="1.25" max="2.3" step="0.05" value="1.65" class="w-full accent-amber-600" />
+              </div>
+
+              <!-- Velocidad Auto-Scroll -->
+              <div>
+                <label for="scrollSpeedRange" class="flex justify-between font-semibold mb-1">
+                  <span>Velocidad scroll</span>
+                  <span id="scrollSpeedValue">2x</span>
+                </label>
+                <input id="scrollSpeedRange" type="range" min="1" max="8" step="1" value="2" class="w-full accent-amber-600" />
+              </div>
+
+              <!-- Tempo BPM Metrónomo -->
+              <div>
+                <label for="metronomeBpmRange" class="flex justify-between font-semibold mb-1">
+                  <span>Metrónomo BPM</span>
+                  <span id="metronomeBpmValue">100</span>
+                </label>
+                <input id="metronomeBpmRange" type="range" min="45" max="220" step="1" value="100" class="w-full accent-amber-600" />
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="simplifyChordsBtn" type="button" data-action="toggle-simplify-chords" class="rounded-lg border px-2.5 py-1.5 font-medium studio-btn">
+                  Simplificar acordes
+                </button>
+                <button id="lyricsOnlyBtn" type="button" data-action="toggle-lyrics-only" class="rounded-lg border px-2.5 py-1.5 font-medium studio-btn">
+                  Solo letra
+                </button>
+                <button id="showDiatonicBtn" type="button" data-action="toggle-collapse" data-target="diatonicBarContainer" class="rounded-lg border px-2.5 py-1.5 font-medium studio-btn">
+                  Acordes diatónicos
+                </button>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" data-action="print-current-song" class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-medium studio-btn">
+                  <i data-lucide="printer" class="h-3.5 w-3.5"></i> Imprimir
+                </button>
+                <button type="button" data-action="toggle-fullscreen" class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-medium studio-btn">
+                  <i data-lucide="maximize-2" class="h-3.5 w-3.5"></i> Pantalla completa
+                </button>
+              </div>
+            </div>
+
+            <div id="diatonicBarContainer" class="hidden pt-2 border-t">
+              <p class="text-[11px] font-semibold studio-muted mb-1.5">Familia diatónica sugerida en el tono actual (clic para oír):</p>
+              <div id="diatonicChordChips" class="flex flex-wrap gap-1.5"></div>
+            </div>
+          </div>
+
+          <!-- Barra resumen de acordes únicos de la canción -->
+          <div id="uniqueChordsBar" class="flex items-center gap-1.5 overflow-x-auto pt-1"></div>
+        </div>
+
+        <!-- Hoja de Papel Musical (.studio-sheet) -->
+        <article id="songSheetPaper" class="studio-sheet rounded-2xl border p-5 sm:p-8 shadow-xs min-h-[55vh]">
+          <header class="hidden print-only mb-4 border-b pb-2">
+            <h1 id="printSongTitle" class="text-2xl font-bold"></h1>
+            <p id="printSongMeta" class="text-sm"></p>
+          </header>
+          <div id="songSheetBody" class="song-sheet-content font-mono overflow-x-auto"></div>
+        </article>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- VISTA 3: PARTITURAS & LECTOR OMR                          -->
+      <!-- ========================================================= -->
+      <section id="scoresView" class="hidden mx-auto max-w-5xl p-3 sm:p-6 space-y-4 pb-20 lg:pb-6">
+        <div class="studio-sheet rounded-2xl border p-4 sm:p-5 space-y-3 no-print">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <h1 id="scoreViewerTitle" class="text-xl sm:text-2xl font-extrabold tracking-tight truncate">Partituras PDF / WebP</h1>
+                <span id="scorePagesBadge" class="rounded-lg bg-sky-500/15 px-2.5 py-0.5 text-xs font-bold text-sky-700">0 págs</span>
+              </div>
+              <p id="scoreViewerMeta" class="text-xs studio-muted mt-0.5">Almacenamiento ligero comprimido en IndexedDB</p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="scoreFavBtn" type="button" data-action="toggle-score-favorite" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border text-base studio-btn" title="Favorita">♡</button>
+
+              <select id="scoreFolderQuickSelect" aria-label="Carpeta de la partitura" data-stage-hide="true" class="h-9 rounded-xl border px-2.5 text-xs studio-input">
+                <option value="">Sin carpeta</option>
+              </select>
+
+              <button type="button" data-action="open-omr-wizard" data-stage-hide="true" class="inline-flex h-9 items-center gap-1.5 rounded-xl bg-sky-600 px-3 text-xs font-semibold text-white hover:bg-sky-700 transition">
+                <i data-lucide="sparkles" class="h-3.5 w-3.5"></i>
+                <span>Lector OMR (3 pasos)</span>
+              </button>
+
+              <button type="button" data-action="upload-score-direct" data-stage-hide="true" class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold studio-btn">
+                <i data-lucide="file-up" class="h-3.5 w-3.5"></i>
+                <span>Subir PDF/Foto</span>
+              </button>
+
+              <button type="button" data-action="delete-current-score" data-stage-hide="true" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border text-red-600 studio-btn" title="Enviar a papelera">
+                <i data-lucide="trash-2" class="h-4 w-4"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Controles de Página, Capa de Acordes/Anotaciones Transponibles y Undo -->
+          <div id="scoreToolbar" class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
+            <div class="flex items-center gap-1.5">
+              <button type="button" data-action="score-prev-page" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border studio-btn" title="Página anterior">←</button>
+              <span id="scorePageIndicator" class="px-2 text-xs font-bold">Pág 0 / 0</span>
+              <button type="button" data-action="score-next-page" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border studio-btn" title="Página siguiente">→</button>
+
+              <div class="ml-2 inline-flex items-center rounded-xl border p-0.5 studio-segmented">
+                <button type="button" data-action="score-transpose" data-step="-1" class="h-7 w-7 rounded-md text-xs font-bold hover:bg-sky-500/15" title="Transponer capa -1">−</button>
+                <span id="scoreTransposeLabel" class="px-2 text-xs font-bold">0 st</span>
+                <button type="button" data-action="score-transpose" data-step="1" class="h-7 w-7 rounded-md text-xs font-bold hover:bg-sky-500/15" title="Transponer capa +1">+</button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5" data-stage-hide="true">
+              <button id="toggleScoreAnnotateBtn" type="button" data-action="toggle-score-annotate" class="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold studio-btn" title="Haz clic sobre la partitura para colocar un acorde o indicación transponible">
+                <i data-lucide="plus-circle" class="h-3.5 w-3.5"></i>
+                <span id="scoreAnnotateLabel">Añadir acorde en hoja</span>
+              </button>
+
+              <button id="scoreUndoAnnotationBtn" type="button" data-action="score-undo-annotation" class="inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold studio-btn" title="Deshacer última anotación">
+                <i data-lucide="undo-2" class="h-3.5 w-3.5"></i>
+                <span>Deshacer</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Lienzo de Partitura WebP + Capa Interactiva de Acordes Transponibles -->
+        <div id="scoreStageWrapper" class="studio-sheet rounded-2xl border p-3 sm:p-6 flex flex-col items-center justify-center min-h-[60vh]">
+          <div id="scoreEmptyState" class="text-center py-12 max-w-md space-y-3">
+            <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-600">
+              <i data-lucide="file-music" class="h-7 w-7"></i>
+            </div>
+            <h2 class="text-lg font-bold">Ninguna partitura abierta</h2>
+            <p class="text-xs studio-muted">
+              Sube un PDF o fotografía para comprimirlo automáticamente a WebP en IndexedDB, o usa el Lector OMR de 3 pasos para extraer la armonía desde imágenes, MusicXML o MIDI.
+            </p>
+            <div class="flex justify-center gap-2 pt-2" data-stage-hide="true">
+              <button type="button" data-action="upload-score-direct" class="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700">Subir PDF o Foto</button>
+              <button type="button" data-action="open-omr-wizard" class="rounded-xl border px-4 py-2 text-xs font-semibold studio-btn">Abrir Lector OMR</button>
+            </div>
+          </div>
+
+          <div id="scoreCanvasStage" class="hidden relative w-full max-w-3xl select-none shadow-md rounded-lg overflow-hidden border bg-white">
+            <img id="scorePageImage" alt="Página de partitura" class="block w-full h-auto" />
+            <div id="scoreOverlayLayer" class="absolute inset-0 cursor-default"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- VISTA 4: ALMACÉN DE LETRAS                                -->
+      <!-- ========================================================= -->
+      <section id="lyricsView" class="hidden mx-auto max-w-4xl p-3 sm:p-6 space-y-4 pb-20 lg:pb-6">
+        <div class="studio-sheet rounded-2xl border p-4 sm:p-5 space-y-3 no-print">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0 flex-1">
+              <h1 id="lyricViewerTitle" class="text-xl sm:text-2xl font-extrabold tracking-tight truncate">Almacén de Letras</h1>
+              <p id="lyricViewerMeta" class="text-xs studio-muted mt-0.5">Texto limpio listo para canto y proyección</p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="lyricFavBtn" type="button" data-action="toggle-lyric-favorite" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border text-base studio-btn" title="Favorita">♡</button>
+
+              <select id="lyricFolderQuickSelect" aria-label="Carpeta de la letra" data-stage-hide="true" class="h-9 rounded-xl border px-2.5 text-xs studio-input">
+                <option value="">Sin carpeta</option>
+              </select>
+
+              <button type="button" data-action="copy-lyric-projection" class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold studio-btn" title="Copiar letra limpia para software de proyección">
+                <i data-lucide="copy" class="h-3.5 w-3.5"></i>
+                <span>Copiar proyección</span>
+              </button>
+
+              <button type="button" data-action="send-lyric-to-chords" data-stage-hide="true" class="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-600 px-3 text-xs font-semibold text-white hover:bg-amber-700 transition">
+                <i data-lucide="piano" class="h-3.5 w-3.5"></i>
+                <span>Colocar acordes en Teclado</span>
+              </button>
+
+              <button type="button" data-action="edit-current-lyric" data-stage-hide="true" class="inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold studio-btn">
+                <i data-lucide="pencil" class="h-3.5 w-3.5"></i>
+                <span>Editar</span>
+              </button>
+
+              <button type="button" data-action="delete-current-lyric" data-stage-hide="true" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border text-red-600 studio-btn" title="Enviar a papelera">
+                <i data-lucide="trash-2" class="h-4 w-4"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <article class="studio-sheet rounded-2xl border p-6 sm:p-8 shadow-xs min-h-[50vh]">
+          <div id="lyricSheetBody" class="whitespace-pre-wrap text-base sm:text-lg leading-relaxed font-sans"></div>
+        </article>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- NAVEGACIÓN INFERIOR FIJA MÓVIL Y TABLET (< 1024px, lg:hidden) -->
+  <!-- ========================================================= -->
+  <nav id="mobileBottomNav" aria-label="Navegación principal móvil y tablet" class="studio-surface fixed bottom-0 inset-x-0 z-30 border-t lg:hidden no-print">
+    <div class="grid grid-cols-4 h-16">
+      <button type="button" data-action="switch-mode" data-mode="hub" data-nav-mode="hub" class="nav-tab-btn flex flex-col items-center justify-center gap-1 text-xs font-medium">
+        <i data-lucide="layout-grid" class="h-5 w-5"></i>
+        <span>Inicio</span>
+      </button>
+      <button type="button" data-action="switch-mode" data-mode="songs" data-nav-mode="songs" class="nav-tab-btn flex flex-col items-center justify-center gap-1 text-xs font-medium">
+        <i data-lucide="piano" class="h-5 w-5"></i>
+        <span>Acordes</span>
+      </button>
+      <button type="button" data-action="switch-mode" data-mode="scores" data-nav-mode="scores" class="nav-tab-btn flex flex-col items-center justify-center gap-1 text-xs font-medium">
+        <i data-lucide="file-music" class="h-5 w-5"></i>
+        <span>Partituras</span>
+      </button>
+      <button type="button" data-action="switch-mode" data-mode="lyrics" data-nav-mode="lyrics" class="nav-tab-btn flex flex-col items-center justify-center gap-1 text-xs font-medium">
+        <i data-lucide="align-left" class="h-5 w-5"></i>
+        <span>Letras</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ========================================================= -->
+  <!-- POPOVER DE ACORDE CON PIANO SVG, INVERSIÓN Y AUDIO REAL   -->
+  <!-- ========================================================= -->
+  <div id="chordPopover" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="chordPopoverTitle">
+    <div class="studio-sheet w-full max-w-md rounded-2xl border p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 id="chordPopoverTitle" class="text-xl font-extrabold text-amber-600">C</h3>
+          <p id="chordPopoverNotes" class="text-xs studio-muted">Notas: C · E · G</p>
+        </div>
+        <button type="button" data-action="close-chord-popover" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border studio-btn" aria-label="Cerrar diagrama">✕</button>
+      </div>
+
+      <div id="chordPianoSvgContainer" class="rounded-xl border bg-stone-100 dark:bg-stone-900 p-3 overflow-x-auto"></div>
+
+      <div class="flex items-center justify-between gap-2">
+        <div class="inline-flex rounded-xl border p-1 studio-segmented text-xs">
+          <button type="button" data-action="set-chord-inversion" data-inv="0" class="chord-inv-btn rounded-lg px-2.5 py-1 font-semibold">Fundamental</button>
+          <button type="button" data-action="set-chord-inversion" data-inv="1" class="chord-inv-btn rounded-lg px-2.5 py-1 font-semibold">1ª Inv.</button>
+          <button type="button" data-action="set-chord-inversion" data-inv="2" class="chord-inv-btn rounded-lg px-2.5 py-1 font-semibold">2ª Inv.</button>
+        </div>
+
+        <button type="button" data-action="replay-popover-chord" class="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-700">
+          <i data-lucide="volume-2" class="h-4 w-4"></i>
+          <span>Escuchar</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL EDITOR DE CANCIÓN (ACORDES) / LETRA                 -->
+  <!-- ========================================================= -->
+  <div id="editorModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-3 sm:p-5 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="editorModalHeading">
+    <div class="studio-sheet w-full max-w-3xl rounded-2xl border p-5 sm:p-6 shadow-2xl space-y-4 my-auto">
+      <div class="flex items-center justify-between border-b pb-3">
+        <h3 id="editorModalHeading" class="text-lg font-bold">Editar Canción</h3>
+        <button type="button" data-action="close-modals" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border studio-btn">✕</button>
+      </div>
+
+      <form id="itemEditorForm" class="space-y-3">
+        <input id="editorItemType" type="hidden" value="song" />
+        <input id="editorItemId" type="hidden" value="" />
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-2">
+            <label for="editorTitleInput" class="block text-xs font-semibold mb-1">Título *</label>
+            <input id="editorTitleInput" type="text" required placeholder="Ej. Cuan Grande es Él" class="w-full rounded-xl border px-3 py-2 text-sm studio-input" />
+          </div>
+          <div>
+            <label for="editorArtistInput" class="block text-xs font-semibold mb-1">Artista / Autor</label>
+            <input id="editorArtistInput" type="text" placeholder="Autor o ministerio" class="w-full rounded-xl border px-3 py-2 text-sm studio-input" />
+          </div>
+        </div>
+
+        <div id="editorSongExtraFields" class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div>
+            <label for="editorKeyInput" class="block text-xs font-semibold mb-1">Tonalidad base</label>
+            <input id="editorKeyInput" type="text" placeholder="Auto (ej. G, Am)" class="w-full rounded-xl border px-3 py-2 text-sm studio-input" />
+          </div>
+          <div>
+            <label for="editorBpmInput" class="block text-xs font-semibold mb-1">Tempo (BPM)</label>
+            <input id="editorBpmInput" type="number" min="40" max="240" placeholder="100" class="w-full rounded-xl border px-3 py-2 text-sm studio-input" />
+          </div>
+          <div class="col-span-2 sm:col-span-1">
+            <label for="editorFolderSelect" class="block text-xs font-semibold mb-1">Carpeta</label>
+            <select id="editorFolderSelect" class="w-full rounded-xl border px-3 py-2 text-sm studio-input"></select>
+          </div>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label for="editorContentTextarea" class="text-xs font-semibold">Contenido (acordes sobre letra o formato [G]ChordPro)</label>
+            <span class="text-[11px] studio-muted">Fuente monoespaciada de precisión</span>
+          </div>
+          <textarea id="editorContentTextarea" rows="13" required class="w-full rounded-xl border p-3 font-mono text-sm leading-relaxed studio-input" placeholder="[Verso 1]&#10;G              D/F#&#10;Señor mi Dios, al contemplar los cielos..."></textarea>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2 border-t">
+          <button type="button" data-action="close-modals" class="rounded-xl border px-4 py-2 text-xs font-semibold studio-btn">Cancelar</button>
+          <button type="submit" class="rounded-xl bg-amber-600 px-5 py-2 text-xs font-semibold text-white hover:bg-amber-700">Guardar en Atril</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL LECTOR DE PARTITURAS EN 3 PASOS (OMR/MusicXML/MIDI) -->
+  <!-- ========================================================= -->
+  <div id="omrWizardModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-3 sm:p-5 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="omrWizardHeading">
+    <div class="studio-sheet w-full max-w-2xl rounded-2xl border p-5 sm:p-6 shadow-2xl space-y-4 my-auto">
+      <div class="flex items-center justify-between border-b pb-3">
+        <div>
+          <h3 id="omrWizardHeading" class="text-lg font-bold">Lector de Partituras en 3 Pasos</h3>
+          <p class="text-xs studio-muted">Reconocimiento OMR con IA, MusicXML (<code>.xml/.mxl</code>) o MIDI (<code>.mid</code>)</p>
+        </div>
+        <button type="button" data-action="close-modals" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border studio-btn">✕</button>
+      </div>
+
+      <!-- Indicador 3 pasos -->
+      <div class="grid grid-cols-3 gap-2 text-xs font-semibold">
+        <div id="omrStepBadge1" class="rounded-xl border px-3 py-2 text-center bg-sky-500/15 text-sky-700">1. Cargar fuente</div>
+        <div id="omrStepBadge2" class="rounded-xl border px-3 py-2 text-center studio-muted">2. Analizar armonía</div>
+        <div id="omrStepBadge3" class="rounded-xl border px-3 py-2 text-center studio-muted">3. Guardar en atril</div>
+      </div>
+
+      <!-- Paso 1 -->
+      <div id="omrStepPanel1" class="space-y-3">
+        <label class="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center cursor-pointer hover:border-sky-500 transition">
+          <i data-lucide="file-music" class="h-8 w-8 text-sky-600 mb-2"></i>
+          <span class="text-sm font-bold">Selecciona partitura (Imagen, PDF, .musicxml, .mxl o .mid)</span>
+          <span id="omrSelectedFileLabel" class="mt-1 text-xs studio-muted">Ningún archivo seleccionado</span>
+          <input id="omrFileInput" type="file" class="hidden" accept=".musicxml,.mxl,.xml,.mid,.midi,.pdf,image/*" />
+        </label>
+
+        <div>
+          <label for="omrHintInput" class="block text-xs font-semibold mb-1">Indicación opcional para OMR visual</label>
+          <input id="omrHintInput" type="text" placeholder="Ej. Himno coral a 4 voces, extraer acordes por compás" class="w-full rounded-xl border px-3 py-2 text-xs studio-input" />
+        </div>
+
+        <div class="flex justify-end">
+          <button id="omrRunAnalysisBtn" type="button" data-action="run-omr-analysis" class="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-sky-700">
+            <i data-lucide="cpu" class="h-4 w-4"></i>
+            <span>Analizar Partitura →</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Paso 2 (Progreso) -->
+      <div id="omrStepPanel2" class="hidden py-8 text-center space-y-3">
+        <div class="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-sky-500 border-t-transparent"></div>
+        <p id="omrProgressText" class="text-sm font-semibold">Procesando compases y armonía...</p>
+      </div>
+
+      <!-- Paso 3 (Resultado editable y guardado) -->
+      <div id="omrStepPanel3" class="hidden space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div class="sm:col-span-2">
+            <label for="omrResultTitle" class="block text-xs font-semibold mb-1">Título detectado</label>
+            <input id="omrResultTitle" type="text" class="w-full rounded-xl border px-3 py-1.5 text-sm studio-input" />
+          </div>
+          <div>
+            <label for="omrResultKey" class="block text-xs font-semibold mb-1">Tonalidad</label>
+            <input id="omrResultKey" type="text" class="w-full rounded-xl border px-3 py-1.5 text-sm studio-input" />
+          </div>
+        </div>
+
+        <div>
+          <label for="omrResultSheet" class="block text-xs font-semibold mb-1">Progresión armónica extraída (editable)</label>
+          <textarea id="omrResultSheet" rows="8" class="w-full rounded-xl border p-3 font-mono text-xs studio-input"></textarea>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
+          <button type="button" data-action="omr-reset-step1" class="rounded-xl border px-3 py-2 text-xs font-semibold studio-btn">← Cargar otra</button>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" data-action="omr-save-to-scores" class="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700">Guardar en Partituras</button>
+            <button type="button" data-action="omr-save-to-songs" class="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700">Enviar a Acordes</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL ESCÁNER OCR DE IMAGEN / CANCIONERO                  -->
+  <!-- ========================================================= -->
+  <div id="ocrModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-3 sm:p-5 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="ocrModalHeading">
+    <div class="studio-sheet w-full max-w-2xl rounded-2xl border p-5 sm:p-6 shadow-2xl space-y-4 my-auto">
+      <div class="flex items-center justify-between border-b pb-3">
+        <div>
+          <h3 id="ocrModalHeading" class="text-lg font-bold">Escáner OCR Musical</h3>
+          <p class="text-xs studio-muted">Preprocesado con contraste por color, deskew automático, 2 columnas y reparación de acordes</p>
+        </div>
+        <button type="button" data-action="close-modals" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border studio-btn">✕</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+        <div>
+          <label for="ocrColorModeSelect" class="block font-semibold mb-1">Filtro de tinta</label>
+          <select id="ocrColorModeSelect" class="w-full rounded-xl border px-2.5 py-2 studio-input">
+            <option value="adaptive">Adaptativo equilibrado</option>
+            <option value="boost-color-chords">Resaltar acordes en color (rojo/azul)</option>
+            <option value="high-contrast">Binarizado alto contraste</option>
+            <option value="original">Sin filtro</option>
+          </select>
+        </div>
+        <div>
+          <label for="ocrRotationSelect" class="block font-semibold mb-1">Rotación</label>
+          <select id="ocrRotationSelect" class="w-full rounded-xl border px-2.5 py-2 studio-input">
+            <option value="0">0° (Normal)</option>
+            <option value="90">90° Derecha</option>
+            <option value="180">180° Invertida</option>
+            <option value="270">270° Izquierda</option>
+          </select>
+        </div>
+        <div class="flex flex-col justify-end gap-1.5">
+          <label class="inline-flex items-center gap-2 cursor-pointer">
+            <input id="ocrTwoColumnsCheck" type="checkbox" class="accent-amber-600" />
+            <span>Cancionero a 2 columnas</span>
+          </label>
+          <label class="inline-flex items-center gap-2 cursor-pointer">
+            <input id="ocrAutoDeskewCheck" type="checkbox" checked class="accent-amber-600" />
+            <span>Enderezado (Deskew)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <label class="inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer studio-btn">
+          <i data-lucide="image-plus" class="h-4 w-4"></i>
+          <span id="ocrFileNameLabel">Elegir foto de hoja / cancionero</span>
+          <input id="ocrImageInput" type="file" accept="image/*" class="hidden" />
+        </label>
+
+        <button id="runOcrBtn" type="button" data-action="execute-ocr" class="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700">
+          <i data-lucide="scan-line" class="h-4 w-4"></i>
+          <span>Extraer Texto y Acordes</span>
+        </button>
+      </div>
+
+      <p id="ocrStatusLabel" class="text-xs studio-muted"></p>
+
+      <textarea id="ocrResultTextarea" rows="9" placeholder="El texto reconocido aparecerá aquí con artefactos de acordes reparados..." class="w-full rounded-xl border p-3 font-mono text-xs studio-input"></textarea>
+
+      <div class="flex flex-wrap justify-end gap-2 pt-2 border-t">
+        <button type="button" data-action="save-ocr-as-lyric" class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700">Guardar en Letras</button>
+        <button type="button" data-action="save-ocr-as-song" class="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700">Guardar en Acordes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL CREADOR Y REPRODUCTOR DE MEDLEYS                    -->
+  <!-- ========================================================= -->
+  <div id="medleyModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-3 sm:p-5 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="medleyModalHeading">
+    <div class="studio-sheet w-full max-w-2xl rounded-2xl border p-5 sm:p-6 shadow-2xl space-y-4 my-auto">
+      <div class="flex items-center justify-between border-b pb-3">
+        <div>
+          <h3 id="medleyModalHeading" class="text-lg font-bold">Medleys y Popurrís Encadenados</h3>
+          <p class="text-xs studio-muted">Agrupa alabanzas para transición instantánea en vivo respetando el tono de cada canción</p>
+        </div>
+        <button type="button" data-action="close-modals" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border studio-btn">✕</button>
+      </div>
+
+      <form id="medleyCreateForm" class="space-y-3 border-b pb-4" data-stage-hide="true">
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input id="medleyNameInput" type="text" required placeholder="Nombre del Medley (ej. Apertura Júbilo Sol Mayor)" class="flex-1 rounded-xl border px-3 py-2 text-xs studio-input" />
+          <button type="submit" class="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700">+ Guardar Medley</button>
+        </div>
+        <div id="medleySongChecklist" class="max-h-44 overflow-y-auto rounded-xl border p-2.5 space-y-1.5 text-xs"></div>
+      </form>
+
+      <div class="space-y-2">
+        <h4 class="text-xs font-bold uppercase tracking-wider studio-muted">Medleys guardados</h4>
+        <div id="medleySavedList" class="space-y-2 max-h-56 overflow-y-auto"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL AJUSTES, RESPALDO JSON, PAPELERA Y SUPABASE         -->
+  <!-- ========================================================= -->
+  <div id="settingsModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-3 sm:p-5 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="settingsModalHeading">
+    <div class="studio-sheet w-full max-w-2xl rounded-2xl border p-5 sm:p-6 shadow-2xl space-y-5 my-auto">
+      <div class="flex items-center justify-between border-b pb-3">
+        <h3 id="settingsModalHeading" class="text-lg font-bold">Respaldo, Papelera y Sincronización</h3>
+        <button type="button" data-action="close-modals" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border studio-btn">✕</button>
+      </div>
+
+      <!-- Respaldo y Restauración JSON -->
+      <div class="rounded-xl border p-4 space-y-2.5">
+        <h4 class="text-sm font-bold flex items-center gap-2">
+          <i data-lucide="hard-drive-download" class="h-4 w-4 text-amber-600"></i>
+          <span>Respaldo Local 100 % Offline (JSON)</span>
+        </h4>
+        <p class="text-xs studio-muted">Exporta todas tus canciones, carpetas, medleys, letras y metadatos de partituras en un archivo JSON.</p>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" data-action="export-backup-json" class="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700">Descargar Respaldo JSON</button>
+          <button type="button" data-action="trigger-restore-json" class="rounded-xl border px-4 py-2 text-xs font-semibold studio-btn">Restaurar desde JSON</button>
+        </div>
+      </div>
+
+      <!-- Sincronización opcional con Supabase & API Key opcional OMR -->
+      <div class="rounded-xl border p-4 space-y-3">
+        <h4 class="text-sm font-bold flex items-center gap-2">
+          <i data-lucide="cloud" class="h-4 w-4 text-sky-600"></i>
+          <span>Sincronización Opcional con Supabase &amp; Clave OMR</span>
+        </h4>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+          <div>
+            <label for="supabaseUrlInput" class="block font-semibold mb-1">Supabase Project URL</label>
+            <input id="supabaseUrlInput" type="url" placeholder="https://xyz.supabase.co" class="w-full rounded-xl border px-3 py-1.5 studio-input" />
+          </div>
+          <div>
+            <label for="supabaseKeyInput" class="block font-semibold mb-1">Supabase Anon Key</label>
+            <input id="supabaseKeyInput" type="password" placeholder="eyJhbGciOi..." class="w-full rounded-xl border px-3 py-1.5 studio-input" />
+          </div>
+          <div>
+            <label for="supabaseProfileInput" class="block font-semibold mb-1">ID de Perfil / Banda</label>
+            <input id="supabaseProfileInput" type="text" placeholder="ej. ministerio-central" class="w-full rounded-xl border px-3 py-1.5 studio-input" />
+          </div>
+          <div>
+            <label for="customGeminiKeyInput" class="block font-semibold mb-1">Gemini API Key (opcional local OMR)</label>
+            <input id="customGeminiKeyInput" type="password" placeholder="Usa env de Cloudflare si está vacío" class="w-full rounded-xl border px-3 py-1.5 studio-input" />
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" data-action="save-cloud-settings" class="rounded-xl border px-3.5 py-1.5 text-xs font-semibold studio-btn">Guardar credenciales</button>
+          <button type="button" data-action="supabase-push" class="rounded-xl bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700">Subir a Supabase</button>
+          <button type="button" data-action="supabase-pull" class="rounded-xl border px-3.5 py-1.5 text-xs font-semibold studio-btn">Descargar de Supabase</button>
+        </div>
+      </div>
+
+      <!-- Papelera de Reciclaje Recuperable -->
+      <div class="rounded-xl border p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h4 class="text-sm font-bold flex items-center gap-2">
+            <i data-lucide="recycle" class="h-4 w-4 text-emerald-600"></i>
+            <span>Papelera de Reciclaje Recuperable</span>
+          </h4>
+          <button type="button" data-action="empty-trash" class="text-xs font-semibold text-red-600 hover:underline">Vaciar papelera</button>
+        </div>
+        <div id="trashListContainer" class="max-h-44 overflow-y-auto space-y-1.5 text-xs"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- MODAL PROPIO DE CONFIRMACIÓN / ENTRADA (#appConfirmModal) -->
+  <!-- Prohibido usar alert(), confirm() o prompt() nativos      -->
+  <!-- ========================================================= -->
+  <div id="appConfirmModal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/65 p-4" role="dialog" aria-modal="true" aria-labelledby="appConfirmTitle">
+    <div class="studio-sheet w-full max-w-md rounded-2xl border p-5 shadow-2xl space-y-4">
+      <div class="space-y-1">
+        <h3 id="appConfirmTitle" class="text-base font-bold">Confirmar acción</h3>
+        <p id="appConfirmMessage" class="text-xs studio-muted leading-relaxed"></p>
+      </div>
+
+      <div id="appPromptInputWrapper" class="hidden">
+        <input id="appPromptInput" type="text" class="w-full rounded-xl border px-3 py-2 text-sm studio-input" />
+      </div>
+
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button id="appConfirmCancelBtn" type="button" class="rounded-xl border px-4 py-2 text-xs font-semibold studio-btn">Cancelar</button>
+        <button id="appConfirmAcceptBtn" type="button" class="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700">Aceptar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Contenedor de Toasts No Bloqueantes -->
+  <div id="toastContainer" aria-live="polite" class="fixed bottom-20 lg:bottom-6 right-4 z-[70] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Lucide Icons (opcional progresivo con helper seguro setLucideIcon) + Aplicación ESM Nativa -->
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js" defer></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
