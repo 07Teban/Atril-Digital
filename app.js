@@ -5481,6 +5481,16 @@ function bindGlobalEvents() {
         }
         break;
       }
+      case 'medley-toggle-song': {
+        const sid = actionEl.dataset.songId;
+        if (sid) {
+          const existingIdx = runtime.medleyDraftSongIds.indexOf(sid);
+          if (existingIdx >= 0) runtime.medleyDraftSongIds.splice(existingIdx, 1);
+          else runtime.medleyDraftSongIds.push(sid);
+          renderMedleyModalContent();
+        }
+        break;
+      }
       case 'medley-draft-add': {
         const sid = actionEl.dataset.songId;
         if (sid && !runtime.medleyDraftSongIds.includes(sid)) {
@@ -5489,6 +5499,7 @@ function bindGlobalEvents() {
         }
         break;
       }
+      case 'medley-move-song':
       case 'medley-draft-move': {
         const idx = Number(actionEl.dataset.idx);
         const dir = Number(actionEl.dataset.dir);
@@ -5499,6 +5510,7 @@ function bindGlobalEvents() {
         }
         break;
       }
+      case 'medley-remove-song':
       case 'medley-draft-remove': {
         const idx = Number(actionEl.dataset.idx);
         runtime.medleyDraftSongIds.splice(idx, 1);
@@ -5511,6 +5523,7 @@ function bindGlobalEvents() {
       case 'edit-medley':
         openMedleyModal(actionEl.dataset.medleyId);
         break;
+      case 'activate-medley':
       case 'start-medley': {
         const m = state.medleys.find((x) => x.id === actionEl.dataset.medleyId);
         if (m && m.songIds.length) {
