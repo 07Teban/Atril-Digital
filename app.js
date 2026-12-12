@@ -754,10 +754,19 @@ function applyAppIconStyle() {
   const accent = state.activeChordColor || DEFAULT_TEN_COLORS[0];
   const webWrap = document.getElementById('brandLogoIconWrap');
   const gateWrap = document.getElementById('loginGateLogoWrap');
+  const usePhoto = mode === 'photo';
   const useClassic = mode === 'classic';
 
-  if (webWrap) webWrap.innerHTML = useClassic ? BRAND_CLASSIC_PIANO_SVG('h-5 w-5') : BRAND_GRAND_PIANO_SVG('h-5 w-5');
-  if (gateWrap) gateWrap.innerHTML = useClassic ? BRAND_CLASSIC_PIANO_SVG('h-7 w-7') : BRAND_GRAND_PIANO_SVG('h-7 w-7');
+  if (webWrap) {
+    webWrap.innerHTML = usePhoto
+      ? `<img src="./icons/icon-192.png" alt="Atril Digital" class="h-full w-full rounded-xl object-cover" />`
+      : (useClassic ? BRAND_CLASSIC_PIANO_SVG('h-5 w-5') : BRAND_GRAND_PIANO_SVG('h-5 w-5'));
+  }
+  if (gateWrap) {
+    gateWrap.innerHTML = usePhoto
+      ? `<img src="./icons/icon-192.png" alt="Atril Digital" class="h-full w-full rounded-2xl object-cover" />`
+      : (useClassic ? BRAND_CLASSIC_PIANO_SVG('h-7 w-7') : BRAND_GRAND_PIANO_SVG('h-7 w-7'));
+  }
 
   const faviconEl = document.getElementById('appFaviconLink');
   const appleEl = document.getElementById('appleTouchIconLink');
@@ -2565,14 +2574,14 @@ async function runOmrThreeStepAnalysis() {
         progressLabel.textContent = 'Analizando armonía desde MIDI...';
         analysis = parseMIDI(rawBuf);
       } else {
-        progressLabel.textContent = 'Comprimiendo en franjas de alta resolución y consultando Gemini 3.5 Flash Lite...';
+        progressLabel.textContent = 'Renderizando en alta definición y analizando con Gemini Flash OMR...';
         const pages = (/\.pdf$/i.test(lower) || file.type === 'application/pdf')
-          ? (await convertPdfToWebpPages(rawBuf, { scale: 1.5, quality: 0.82, maxPages: 4 })).pages
-          : [await convertImageFileToWebpPage(file, { maxDimension: 1650, quality: 0.84 })];
+          ? (await convertPdfToWebpPages(rawBuf, { scale: 2.0, quality: 0.88, maxPages: 6 })).pages
+          : [await convertImageFileToWebpPage(file, { maxDimension: 2200, quality: 0.90 })];
         runtime.omrPendingWebpPages = pages;
 
         const imagesPayload = [];
-        for (const p of pages.slice(0, 3)) {
+        for (const p of pages.slice(0, 4)) {
           imagesPayload.push({ mimeType: p.blob.type || 'image/webp', data: await blobToBase64Data(p.blob) });
         }
         const headers = { 'Content-Type': 'application/json' };
@@ -4324,7 +4333,7 @@ function scheduleAutoCloudSync() {
     if (state.sessionMode === 'cloud' && state.profile.loggedIn && navigator.onLine !== false) {
       syncPushToSupabase({ silent: true });
     }
-  }, 1800);
+  }, 600);
 }
 
 function exportFullBackupJson(silentToast = false) {
@@ -4607,6 +4616,10 @@ async function syncPullFromSupabase(options = {}) {
     }
 
     const cloudTime = data.updatedAt ? new Date(data.updatedAt).getTime() : 0;
+    if (silent && data.updatedAt && data.updatedAt === state.cloud.cloudUpdatedAt) {
+      if (data.newAccessToken) saveState({ skipCloudSchedule: true });
+      return;
+    }
     const hasUnsyncedLocal = (state.cloud.lastLocalEditAt || 0) > (state.cloud.lastSyncedAt || 0) && (state.songs.length > 0 || state.lyrics.length > 0);
     if (hasUnsyncedLocal && cloudTime && data.updatedAt !== state.cloud.cloudUpdatedAt) {
       runtime.pendingCloudConflict = { payload: data.payload, updatedAt: data.updatedAt };
@@ -4632,6 +4645,15 @@ async function syncPullFromSupabase(options = {}) {
       closeAllTransientUi();
       switchMode(state.activeMode);
       showToast('Descargado desde la nube', 'success');
+    } else {
+      if (state.activeMode === 'hub') renderHubCounters();
+      else {
+        renderSidebarHeaderAndFolders();
+        renderActiveModeList();
+        if (state.activeMode === 'songs') renderSongViewer();
+        else if (state.activeMode === 'scores') renderScoreViewer();
+        else if (state.activeMode === 'lyrics') renderLyricViewer();
+      }
     }
   } catch (err) {
     if (!silent) showToast(err.message || 'Error al descargar de la nube', 'error');
@@ -5379,16 +5401,30 @@ function bindGlobalEvents() {
         const idx = Number(actionEl.dataset.idx);
         const item = runtime.bulkQueue[idx];
         if (item) {
+          const isLyric = document.getElementById('editorItemType')?.value === 'lyric' || state.activeMode === 'lyrics';
           const folderId = document.getElementById('bulkTargetFolder')?.value || '';
           const now = Date.now();
-          state.songs.unshift({
-            id: `song-${now}`, title: item.title || 'Sin título', artist: '', key: item.key || detectKey(item.content),
-            bpm: 96, sourceType: item.sourceType || 'none', sourceNumber: item.sourceNumber || '', transpose: 0,
-            favorite: false, folderId, source: 'imported', createdAt: now, updatedAt: now, content: item.content
-          });
+          if (isLyric) {
+            const resolvedFolderId = folderId || (item.folderPath ? ensureFolderPathForMode('lyrics', item.folderPath) : '');
+            state.lyrics.unshift({
+              id: `lyric-${now}`, title: item.title || 'Sin título', artist: '',
+              sourceType: item.sourceType || 'none', sourceNumber: item.sourceNumber || '',
+              favorite: false, folderId: resolvedFolderId, source: 'imported', createdAt: now, updatedAt: now,
+              content: stripChordsToLyrics(item.content) || item.content
+            });
+            state.activeLyricId = state.lyrics[0]?.id || state.activeLyricId;
+          } else {
+            const resolvedFolderId = folderId || (item.folderPath ? ensureFolderPathForMode('songs', item.folderPath) : '');
+            state.songs.unshift({
+              id: `song-${now}`, title: item.title || 'Sin título', artist: '', key: item.key || detectKey(item.content),
+              bpm: item.bpm || 96, sourceType: item.sourceType || 'none', sourceNumber: item.sourceNumber || '', transpose: 0,
+              favorite: false, folderId: resolvedFolderId, source: 'imported', createdAt: now, updatedAt: now, content: item.content
+            });
+            state.activeSongId = state.songs[0]?.id || state.activeSongId;
+          }
           runtime.bulkQueue.splice(idx, 1);
           saveState(); renderBulkQueue(); renderActiveModeList(); renderHubCounters();
-          showToast(`"${item.title}" guardada en Acordes`, 'success');
+          showToast(`"${item.title}" guardada en ${isLyric ? 'Letras' : 'Acordes'}`, 'success');
         }
         break;
       }
@@ -5404,21 +5440,33 @@ function bindGlobalEvents() {
         break;
       case 'save-all-bulk-queue': {
         if (!runtime.bulkQueue.length) break;
+        const isLyric = document.getElementById('editorItemType')?.value === 'lyric' || state.activeMode === 'lyrics';
         const folderId = document.getElementById('bulkTargetFolder')?.value || '';
         const now = Date.now();
         const count = runtime.bulkQueue.length;
         runtime.bulkQueue.forEach((item, i) => {
-          const resolvedFolderId = folderId || (item.folderPath ? ensureFolderPathForMode('songs', item.folderPath) : '');
-          state.songs.unshift({
-            id: `song-${now + i}`, title: item.title || 'Sin título', artist: '', key: item.key || detectKey(item.content),
-            bpm: item.bpm || 96, sourceType: item.sourceType || 'none', sourceNumber: item.sourceNumber || '', transpose: 0,
-            favorite: false, folderId: resolvedFolderId, source: 'imported', createdAt: now + i, updatedAt: now + i, content: item.content
-          });
+          if (isLyric) {
+            const resolvedFolderId = folderId || (item.folderPath ? ensureFolderPathForMode('lyrics', item.folderPath) : '');
+            state.lyrics.unshift({
+              id: `lyric-${now + i}`, title: item.title || 'Sin título', artist: '',
+              sourceType: item.sourceType || 'none', sourceNumber: item.sourceNumber || '',
+              favorite: false, folderId: resolvedFolderId, source: 'imported', createdAt: now + i, updatedAt: now + i,
+              content: stripChordsToLyrics(item.content) || item.content
+            });
+          } else {
+            const resolvedFolderId = folderId || (item.folderPath ? ensureFolderPathForMode('songs', item.folderPath) : '');
+            state.songs.unshift({
+              id: `song-${now + i}`, title: item.title || 'Sin título', artist: '', key: item.key || detectKey(item.content),
+              bpm: item.bpm || 96, sourceType: item.sourceType || 'none', sourceNumber: item.sourceNumber || '', transpose: 0,
+              favorite: false, folderId: resolvedFolderId, source: 'imported', createdAt: now + i, updatedAt: now + i, content: item.content
+            });
+          }
         });
-        state.activeSongId = state.songs[0]?.id || state.activeSongId;
+        if (isLyric) state.activeLyricId = state.lyrics[0]?.id || state.activeLyricId;
+        else state.activeSongId = state.songs[0]?.id || state.activeSongId;
         runtime.bulkQueue = [];
-        saveState(); closeAllTransientUi(); switchMode('songs');
-        showToast(`${count} canciones guardadas en Acordes`, 'success');
+        saveState(); closeAllTransientUi(); switchMode(isLyric ? 'lyrics' : 'songs');
+        showToast(`${count} ${isLyric ? 'letras' : 'canciones'} guardadas en ${isLyric ? 'Letras' : 'Acordes'}`, 'success');
         break;
       }
       case 'ai-suggest-chords': {
@@ -6436,12 +6484,21 @@ function bindGlobalEvents() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && state.profile.loggedIn && navigator.onLine !== false) {
       const now = Date.now();
-      if (now - (runtime.lastVisibilityPullAt || 0) > 15000) {
+      if (now - (runtime.lastVisibilityPullAt || 0) > 5000) {
         runtime.lastVisibilityPullAt = now;
         syncPullFromSupabase({ silent: true });
       }
     }
   });
+
+  setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
+    if (state.sessionMode !== 'cloud' || !state.profile.loggedIn || navigator.onLine === false) return;
+    const editorOpen = !document.getElementById('editorModal')?.classList.contains('hidden');
+    const conflictOpen = !document.getElementById('syncConflictModal')?.classList.contains('hidden');
+    if (editorOpen || conflictOpen) return;
+    syncPullFromSupabase({ silent: true });
+  }, 8000);
 }
 
 function registerServiceWorker() {
