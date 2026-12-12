@@ -100,6 +100,61 @@ export async function onRequestPost(context) {
     );
   }
 
+  // Modo chat de refinamiento sobre la hoja OMR ya generada
+  if (payload.mode === 'refine-chat') {
+    const instruction = String(payload.instruction || '').trim().slice(0, 1200);
+    const currentSheet = String(payload.currentSheet || payload.sheet || '').trim().slice(0, 20000);
+    if (!instruction) {
+      return jsonResponse({ ok: false, error: 'Escribe una instrucción para refinar la hoja.' }, 400);
+    }
+    const refinePrompt = `Eres un músico arreglista experto en cifrado de canciones e himnos.
+Recibirás una hoja actual con [Estrofa 1], [Coro], acordes sobre sílabas y letra, más una instrucción del músico.
+Aplica la instrucción solicitada conservando intacta la estructura de estrofas/coro, la ortografía en español y la alineación exacta de cada acorde sobre su sílaba (sin agregar barras | ni inventar acordes donde no corresponden).
+Devuelve ESTRICTAMENTE un JSON válido:
+{
+  "reply": "Resumen breve en español de lo que cambiaste",
+  "updatedSheet": "Texto completo actualizado listo para el editor"
+}
+
+Instrucción del músico: ${instruction}
+
+Hoja actual:
+${currentSheet}`;
+
+    const refineReq = {
+      contents: [{ role: 'user', parts: [{ text: refinePrompt }] }],
+      generationConfig: { temperature: 0.15, responseMimeType: 'application/json' }
+    };
+
+    for (const modelName of GEMINI_MODELS_FALLBACK) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent`;
+      try {
+        const upstream = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body: JSON.stringify(refineReq)
+        });
+        if (!upstream.ok) {
+          if (RETRIABLE_STATUS_CODES.has(upstream.status)) continue;
+          return jsonResponse({ ok: false, error: `Error al refinar (HTTP ${upstream.status}).` }, upstream.status);
+        }
+        const rJson = await upstream.json();
+        const rText = rJson?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+        if (!rText) continue;
+        const parsed = JSON.parse(rText.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '').trim());
+        return jsonResponse({
+          ok: true,
+          modelUsed: modelName,
+          reply: parsed.reply || 'Cambios aplicados.',
+          updatedSheet: parsed.updatedSheet || currentSheet
+        });
+      } catch {
+        continue;
+      }
+    }
+    return jsonResponse({ ok: false, error: 'No se pudo procesar el refinamiento en este momento.' }, 502);
+  }
+
   // Soportar tanto { image: { mimeType, data } } como { images: [{ mimeType, data }] }
   const rawImages = Array.isArray(payload.images)
     ? payload.images
@@ -140,20 +195,69 @@ export async function onRequestPost(context) {
     });
   }
 
-  const systemInstruction = `Eres un experto en lectura musical y reconocimiento óptico de partituras (OMR).
-Analiza las páginas de la partitura y devuelve ESTRICTAMENTE un objeto JSON válido con esta estructura exacta (sin bloques markdown):
+  const systemInstruction = `Eres un director musical y transcriptor experto en himnarios, partituras vocales/piano y reconocimiento óptico de partituras (OMR).
+Tu objetivo es transformar la partitura en una hoja limpia y fiel para músicos, con TODAS las estrofas y el coro completos, en orden y con cada acorde exactamente sobre la sílaba correcta.
+
+REGLAS CRÍTICAS DE TRANSCRIPCIÓN (OBLIGATORIAS):
+1. ESTRUCTURA COMPLETA SIN CORTES NI DESORDEN:
+   - Lee TODOS los sistemas de arriba hacia abajo en orden.
+   - Cuando haya varias estrofas apiladas bajo el mismo pentagrama (ej. "1. Todo anuncia...", "2. ¡Ya prepárate..."), RECONSTRUYE cada estrofa completa por separado como secciones independientes: "Estrofa 1", "Estrofa 2", "Estrofa 3", etc., uniendo TODAS las frases de la estrofa 1 antes de pasar a la estrofa 2.
+   - Si hay un Coro o Estribillo (frecuentemente en cursiva o marcado "Coro"), colócalo como sección "Coro" completa y continua. Resuelve limpiamente casillas de 1ª y 2ª vez sin dejar palabras cortadas ni repeticiones rotas.
+   - Une correctamente todas las sílabas divididas por guiones o ligaduras de la partitura (ej. "To-do a-nun-cia" -> "Todo anuncia", "so-na-rá" -> "sonará", "sal-va-dor" -> "salvador"). Respeta tildes, eñes y signos en español (á, é, í, ó, ú, ñ, ¡, ¿).
+   - Agrupa la letra en líneas musicales naturales (1 frase cantable por línea, aprox. 35 a 65 caracteres, cortando en comas, punto y coma, puntos o fin de frase). Nunca mezcles encabezados de autor/arreglista ("Trans.:", "Arr.:", número de compás) dentro de la letra.
+
+2. ACORDES EXACTOS SOBRE SU SÍLABA (NUNCA INVENTES 1 ACORDE POR COMPÁS):
+   - NO SIEMPRE HAY UN ACORDE POR COMPÁS. Puede haber anacrusas sin acorde, compases que sostienen el acorde anterior sin cambio, o varios acordes dentro de un solo compás (ej. "Bb Cm Db" sobre 3 sílabas seguidas).
+   - CASO A — La partitura TIENE cifrado escrito arriba del pentagrama (ej. Ab, Db, Fm, Cm/Eb, Db/F, Eb/Bb, Ab/C):
+     * Transcribe EXACTAMENTE esos acordes escritos (respetando bemoles, sostenidos y bajos con barra "/").
+     * Coloca cada acorde en el carácter exacto ("charIndex") donde inicia la sílaba que está verticalmente debajo de ese acorde en el pentagrama.
+     * Si un compás o frase NO tiene acorde escrito porque sigue el acorde anterior, NO pongas ningún acorde allí (deja "chords": []).
+     * En las estrofas 2, 3, etc. que comparten la misma música que la estrofa 1, coloca los mismos acordes sobre la sílaba métrica equivalente de cada estrofa.
+   - CASO B — La partitura NO TIENE cifrado escrito arriba del pentagrama:
+     * Pon "hasExplicitChords": false.
+     * Lee la armadura, tonalidad, melodía y voces/acompañamiento (clave de Sol y clave de Fa) e infiere acordes musicales reales, naturales y diatónicos a la tonalidad SOLO en los puntos donde realmente cambia la armonía (nunca fuerces un acorde en cada compás ni sobre notas de paso), indicando el "charIndex" exacto de la sílaba donde cambia.
+
+Devuelve ESTRICTAMENTE un objeto JSON válido (sin bloques markdown ni texto extra) con esta estructura:
 {
-  "title": "Título detectado o sugerido",
-  "composer": "Compositor o autor si aparece",
-  "key": "Tonalidad en cifrado americano, ej. G, Dm, Bb",
-  "timeSignature": "Compás, ej. 4/4, 3/4, 6/8",
-  "tempo": 100,
-  "notes": "Observaciones breves de estructura o dinámica",
+  "title": "Título de la canción o himno",
+  "composer": "Compositor/autor si aparece (o cadena vacía)",
+  "key": "Tonalidad real en cifrado americano según armadura y cadencia final, ej. Ab, G, Dm, Bb",
+  "timeSignature": "Compás principal, ej. 3/4, 4/4, 6/8",
+  "tempo": 90,
+  "hasExplicitChords": true,
+  "notes": "Observación breve de estructura o cambios de compás",
+  "sections": [
+    {
+      "label": "Estrofa 1",
+      "lines": [
+        {
+          "lyrics": "Todo anuncia su venida, Cristo viene por su pueblo;",
+          "chords": [
+            { "chord": "Ab", "syllable": "a", "charIndex": 5 },
+            { "chord": "Db", "syllable": "vie", "charIndex": 31 }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Coro",
+      "lines": [
+        {
+          "lyrics": "Sonará la trompeta del Señor",
+          "chords": [
+            { "chord": "Ab", "syllable": "So", "charIndex": 0 },
+            { "chord": "Db", "syllable": "rá", "charIndex": 4 },
+            { "chord": "Eb", "syllable": "pe", "charIndex": 14 }
+          ]
+        }
+      ]
+    }
+  ],
   "measures": [
-    { "measure": "1", "chords": ["G", "D/F#"], "lyrics": "letra bajo el compás si existe" }
+    { "measure": "1", "chords": [], "lyrics": "Todo" },
+    { "measure": "2", "chords": ["Ab"], "lyrics": "anuncia su venida" }
   ]
-}
-Si la partitura no tiene cifrado explícito escrito arriba del pentagrama, armoniza e infiere los acordes reales a partir de las notas de clave de Sol y clave de Fa.`;
+}`;
 
   const userHint = payload.hint ? `\nContexto adicional del músico: ${String(payload.hint).slice(0, 300)}` : '';
 
@@ -238,7 +342,10 @@ Si la partitura no tiene cifrado explícito escrito arriba del pentagrama, armon
           key: parsedAnalysis.key || 'C',
           timeSignature: parsedAnalysis.timeSignature || '4/4',
           tempo: Number(parsedAnalysis.tempo) || 100,
+          hasExplicitChords: Boolean(parsedAnalysis.hasExplicitChords),
           notes: parsedAnalysis.notes || '',
+          sections: Array.isArray(parsedAnalysis.sections) ? parsedAnalysis.sections : [],
+          chordSheet: typeof parsedAnalysis.chordSheet === 'string' ? parsedAnalysis.chordSheet : '',
           measures: Array.isArray(parsedAnalysis.measures) ? parsedAnalysis.measures : []
         }
       });
