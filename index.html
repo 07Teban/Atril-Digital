@@ -174,6 +174,16 @@
           <i id="stageLockIcon" data-lucide="unlock" class="h-4 w-4"></i>
         </button>
 
+        <span id="liveSyncPill" class="hidden sm:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold studio-muted" title="Estado de sincronización en vivo">
+          <span id="liveSyncDot" class="h-2 w-2 rounded-full bg-stone-400"></span>
+          <span id="liveSyncText">Local</span>
+        </span>
+
+        <button id="openChatInboxBtn" type="button" data-action="open-chat-inbox" data-stage-hide="true" class="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border studio-btn" title="Mensajes y canciones compartidas" aria-label="Mensajes">
+          <i data-lucide="send" class="h-4 w-4"></i>
+          <span id="chatUnreadBadge" class="hidden absolute -top-1 -right-1 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white leading-none">0</span>
+        </button>
+
         <button id="openSharedBtn" type="button" data-action="open-shared-modal" data-stage-hide="true" class="relative inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold studio-btn" title="Compartidos (Acordes, Partituras y Letras)" aria-label="Compartidos">
           <i data-lucide="share-2" class="h-4 w-4"></i>
           <span class="hidden sm:inline">Compartidos</span>
@@ -1485,6 +1495,7 @@
           </div>
           <div class="flex flex-wrap gap-2 pt-1">
             <button id="diagPrefetchOfflineBtn" type="button" data-action="prefetch-offline-shell" class="rounded-xl border px-3 py-1.5 font-semibold studio-btn">Precargar todo offline</button>
+            <button type="button" data-action="test-realtime-connection" class="rounded-xl border px-3 py-1.5 font-semibold studio-btn">Probar conexión en vivo</button>
             <button id="clearOfflineCacheBtn" type="button" data-action="clear-sw-cache" class="rounded-xl border px-3 py-1.5 font-semibold text-red-600 studio-btn">Limpiar caché SW</button>
           </div>
           <p class="studio-muted pt-1">Atajos PC: <code>←/→</code> transponer/página · <code>Espacio</code> auto-scroll · <code>M</code> metrónomo · <code>F</code> pantalla completa.</p>
@@ -1602,6 +1613,10 @@
               <input id="profileNameInput" type="text" placeholder="Tu nombre o apodo" class="w-full rounded-xl border px-3 py-2 text-xs studio-input" />
             </div>
             <div>
+              <label for="profileUsernameInput" class="block font-semibold mb-1">Usuario público (@usuario)</label>
+              <input id="profileUsernameInput" type="text" placeholder="ej. esteban.piano" class="w-full rounded-xl border px-3 py-2 text-xs font-mono studio-input" />
+            </div>
+            <div class="sm:col-span-2">
               <label for="myProfileCodeInput" class="block font-semibold mb-1">Código de perfil (para compartir)</label>
               <div class="flex gap-1.5">
                 <input id="myProfileCodeInput" type="text" readonly class="flex-1 min-w-0 rounded-xl border px-2.5 py-2 text-[11px] font-mono studio-input" />
@@ -1609,7 +1624,17 @@
               </div>
             </div>
           </div>
-          <button type="button" data-action="save-profile-info" class="w-full rounded-xl bg-emerald-700 py-2 text-xs font-semibold text-white">Guardar nombre y avatar</button>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input id="profileSearchableChk" type="checkbox" checked class="rounded" />
+              <span>Aparecer en el buscador de músicos</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input id="profilePresenceChk" type="checkbox" checked class="rounded" />
+              <span>Mostrar "En línea" y confirmación de "Visto"</span>
+            </label>
+          </div>
+          <button type="button" data-action="save-profile-info" class="w-full rounded-xl bg-emerald-700 py-2 text-xs font-semibold text-white">Guardar perfil y privacidad</button>
         </div>
 
         <!-- Seguridad de cuenta conectada (Cambiar clave / Recuperar / Eliminar) -->
@@ -1730,6 +1755,14 @@
           <div class="flex flex-wrap gap-2">
             <button type="button" data-action="supabase-push" class="rounded-xl bg-emerald-700 px-3.5 py-2 font-semibold text-white">Sincronizar ahora</button>
             <button type="button" data-action="supabase-pull" class="rounded-xl border px-3.5 py-2 font-semibold studio-btn">Descargar de la nube</button>
+            <button type="button" data-action="test-realtime-connection" class="rounded-xl border px-3.5 py-2 font-semibold studio-btn">Probar conexión en vivo</button>
+          </div>
+          <div class="rounded-xl border p-3 studio-subpanel space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] font-bold">
+              <span>Dispositivos sincronizados</span>
+              <span id="lastSyncDeviceBadge" class="studio-muted font-normal">—</span>
+            </div>
+            <div id="connectedDevicesList" class="text-[11px] studio-muted space-y-1">Inicia sesión para ver tus dispositivos conectados.</div>
           </div>
         </div>
 
@@ -2035,6 +2068,180 @@
       <div class="flex items-center justify-center gap-3 text-xs">
         <button type="button" data-action="lyric-proj-prev" class="rounded-xl border border-white/25 px-4 py-2 font-bold hover:bg-white/10">◀ Estrofa anterior</button>
         <button type="button" data-action="lyric-proj-next" class="rounded-xl bg-emerald-700 px-5 py-2 font-bold text-white hover:bg-emerald-800">Siguiente estrofa ▶</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Banner flotante discreto de nuevo mensaje / canción recibida -->
+  <button id="chatLiveBanner" type="button" data-action="chat-banner-open" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-[85] rounded-full border bg-emerald-700 text-white px-4 py-2 text-xs font-semibold shadow-xl flex items-center gap-2 max-w-[90vw]">
+    <i data-lucide="send" class="h-3.5 w-3.5 shrink-0"></i>
+    <span id="chatLiveBannerText" class="truncate">Nuevo mensaje recibido</span>
+  </button>
+
+  <!-- Hoja rápida para Compartir con músicos y canales externos -->
+  <div id="shareSheetModal" class="fixed inset-0 z-[72] hidden justify-center bg-black/60 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="shareSheetHeading">
+    <div id="shareSheetCard" class="studio-sheet w-full max-w-lg border p-4 sm:p-5 shadow-2xl space-y-3 overflow-y-auto">
+      <div class="flex items-center justify-between border-b pb-2.5">
+        <div class="min-w-0">
+          <h3 id="shareSheetHeading" class="text-base font-bold truncate">Compartir</h3>
+          <p class="text-[11px] studio-muted truncate"><span id="shareSheetItemTitle" class="font-semibold"></span> · <span id="shareSheetItemMeta"></span></p>
+        </div>
+        <button type="button" data-action="close-modals" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border studio-btn" aria-label="Cerrar compartir">✕</button>
+      </div>
+
+      <input id="shareSheetSearchInput" type="search" placeholder="Buscar por nombre, @usuario, correo o código..." class="w-full rounded-xl border px-3 py-2 text-xs studio-input" />
+
+      <div class="flex items-center justify-between text-[11px] studio-muted">
+        <span>Músicos recientes y contactos</span>
+        <span id="shareSheetSelectedCount" class="font-bold text-emerald-700">0 seleccionados</span>
+      </div>
+
+      <div id="shareSheetContactsGrid" class="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-56 overflow-y-auto"></div>
+
+      <div class="space-y-1.5 text-xs">
+        <label id="shareSheetTransposeRow" class="hidden items-center gap-2 cursor-pointer">
+          <input id="shareUseTransposedCheck" type="checkbox" checked class="rounded" />
+          <span>Enviar con el tono actual transpuesto</span>
+        </label>
+        <label id="shareSheetNotesRow" class="hidden items-center gap-2 cursor-pointer">
+          <input id="shareIncludeNotesCheck" type="checkbox" class="rounded" />
+          <span>Incluir mis notas privadas del músico</span>
+        </label>
+      </div>
+
+      <div class="flex gap-2 pt-1">
+        <input id="shareSheetMessageInput" type="text" placeholder="Escribe un mensaje opcional..." class="flex-1 min-w-0 rounded-xl border px-3 py-2 text-xs studio-input" />
+        <button id="shareSheetSendBtn" type="button" data-action="share-sheet-send" class="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white shrink-0 opacity-40 cursor-not-allowed" disabled>Enviar</button>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 text-xs">
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" data-action="share-sheet-copy-link" class="rounded-xl border px-3 py-1.5 font-semibold studio-btn">Copiar enlace</button>
+          <button type="button" data-action="share-sheet-whatsapp" class="rounded-xl border px-3 py-1.5 font-semibold studio-btn">WhatsApp</button>
+          <button type="button" data-action="share-sheet-qr" class="rounded-xl border px-3 py-1.5 font-semibold studio-btn">Código QR</button>
+        </div>
+        <button type="button" data-action="open-chat-inbox" class="text-[11px] font-bold text-emerald-700 hover:underline">Abrir bandeja de chat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel lateral (PC) / Pantalla completa (celular) de Chat 1 a 1 -->
+  <div id="chatDrawerOverlay" class="fixed inset-0 z-[74] hidden justify-end bg-black/60" role="dialog" aria-modal="true" aria-labelledby="chatDrawerTitle">
+    <div id="chatDrawerPanel" class="studio-sheet flex overflow-hidden shadow-2xl">
+      <!-- Columna izquierda: Bandeja de Mensajes y Solicitudes -->
+      <div id="chatInboxColumn" class="w-full lg:w-72 shrink-0 flex flex-col border-r">
+        <div class="p-3 border-b flex items-center justify-between gap-2">
+          <h3 id="chatDrawerTitle" class="text-sm font-extrabold">Mensajes</h3>
+          <button type="button" data-action="close-chat-drawer" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border studio-btn" aria-label="Cerrar mensajes">✕</button>
+        </div>
+        <div class="p-2.5 space-y-2 border-b">
+          <input id="chatInboxSearchInput" type="search" placeholder="Buscar conversación..." class="w-full rounded-xl border px-3 py-1.5 text-xs studio-input" />
+          <div class="grid grid-cols-2 gap-1 rounded-xl border p-1 studio-segmented text-xs font-semibold">
+            <button type="button" data-action="chat-inbox-tab" data-filter="primary" class="rounded-lg py-1 is-active-tab">Mensajes</button>
+            <button type="button" data-action="chat-inbox-tab" data-filter="requests" class="rounded-lg py-1 flex items-center justify-center gap-1">
+              <span>Solicitudes</span>
+              <span id="chatRequestsCountBadge" class="hidden rounded-full bg-amber-600 px-1.5 text-[10px] text-white">0</span>
+            </button>
+          </div>
+        </div>
+        <div id="chatThreadsList" class="flex-1 overflow-y-auto p-2 space-y-1"></div>
+      </div>
+
+      <!-- Columna derecha: Conversación activa -->
+      <div id="chatThreadColumn" class="hidden lg:flex flex-1 min-w-0 flex-col">
+        <div id="chatThreadEmptyState" class="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-2 studio-muted text-xs">
+          <i data-lucide="send" class="h-8 w-8 opacity-40"></i>
+          <p class="font-semibold">Selecciona un chat para ver tus canciones compartidas</p>
+        </div>
+
+        <div id="chatThreadActiveWrap" class="hidden flex-1 flex flex-col min-h-0">
+          <!-- Encabezado de la conversación -->
+          <div class="p-3 border-b flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <button type="button" data-action="chat-back-to-inbox" class="lg:hidden inline-flex h-8 w-8 items-center justify-center rounded-lg border studio-btn" aria-label="Volver">←</button>
+              <div id="chatActivePeerAvatar" class="shrink-0"></div>
+              <div class="min-w-0">
+                <div id="chatActivePeerName" class="text-xs font-extrabold truncate">Músico</div>
+                <div id="chatActivePeerStatus" class="text-[11px] studio-muted truncate"></div>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1 text-[11px]">
+              <button type="button" data-action="chat-view-filter" data-mode="all" class="rounded-lg border px-2 py-1 font-semibold is-active-tab">Chat</button>
+              <button type="button" data-action="chat-view-filter" data-mode="songs" class="rounded-lg border px-2 py-1 font-semibold">Canciones</button>
+              <button id="chatMuteBtn" type="button" data-action="chat-toggle-mute" class="rounded-lg border px-2 py-1 studio-btn">🔇 Silenciar</button>
+              <button type="button" data-action="chat-mark-unread" class="rounded-lg border px-2 py-1 studio-btn">No leído</button>
+              <button type="button" data-action="chat-clear-thread" class="rounded-lg border px-2 py-1 text-red-600 studio-btn">Vaciar</button>
+              <button type="button" data-action="close-chat-drawer" class="hidden lg:inline-flex h-7 w-7 items-center justify-center rounded-lg border studio-btn" aria-label="Cerrar chat">✕</button>
+            </div>
+          </div>
+
+          <!-- Buscador interno + Fijados + Solicitud -->
+          <div class="px-3 py-1.5 border-b">
+            <input id="chatInternalSearchInput" type="search" placeholder="Buscar en este chat..." class="w-full rounded-lg border px-2.5 py-1 text-xs studio-input" />
+          </div>
+          <div id="chatPinnedBar" class="hidden px-3 py-1.5 border-b studio-subpanel space-y-1"></div>
+          <div id="chatRequestBanner" class="hidden px-3 py-2 border-b bg-amber-500/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span>Solicitud nueva: ¿Aceptas mensajes de este músico?</span>
+            <div class="flex gap-1.5">
+              <button type="button" data-action="chat-accept-request" class="rounded-lg bg-emerald-700 px-3 py-1 font-semibold text-white">Aceptar</button>
+              <button type="button" data-action="chat-reject-request" class="rounded-lg border px-3 py-1 font-semibold studio-btn">Rechazar</button>
+            </div>
+          </div>
+
+          <!-- Feed de mensajes -->
+          <div id="chatMessagesFeed" class="flex-1 overflow-y-auto p-3 space-y-2.5"></div>
+
+          <!-- Barra de respuesta / edición -->
+          <div id="chatReplyBar" class="hidden px-3 py-1.5 border-t studio-subpanel flex items-center justify-between gap-2 text-xs">
+            <span id="chatReplyBarText" class="truncate studio-muted"></span>
+            <button type="button" data-action="chat-cancel-reply" class="font-bold px-1">✕</button>
+          </div>
+
+          <!-- Compositor -->
+          <form id="chatComposerForm" class="p-2.5 border-t flex items-center gap-1.5">
+            <input id="chatImageFileInput" type="file" accept="image/*" class="hidden" />
+            <button type="button" data-action="chat-open-library-picker" class="inline-flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold studio-btn shrink-0" title="Adjuntar canción o medley">+</button>
+            <button type="button" data-action="chat-attach-image" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border studio-btn shrink-0" title="Enviar foto"><i data-lucide="image" class="h-4 w-4"></i></button>
+            <input id="chatMessageInput" type="text" placeholder="Escribe un mensaje..." class="flex-1 min-w-0 rounded-xl border px-3 py-2 text-xs studio-input" />
+            <button type="submit" class="rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shrink-0">Enviar</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Selector rápido de canción para adjuntar dentro del chat -->
+  <div id="chatLibraryPickerModal" class="fixed inset-0 z-[78] hidden items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-labelledby="chatLibHeading">
+    <div class="studio-sheet w-full max-w-md rounded-2xl border p-4 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between border-b pb-2">
+        <h3 id="chatLibHeading" class="text-sm font-bold">Enviar desde mi atril</h3>
+        <button type="button" data-action="close-modals" class="inline-flex h-7 w-7 items-center justify-center rounded-lg border studio-btn">✕</button>
+      </div>
+      <input id="chatLibrarySearchInput" type="search" placeholder="Buscar canción, letra o medley..." class="w-full rounded-xl border px-3 py-1.5 text-xs studio-input" />
+      <div id="chatLibraryPickerList" class="max-h-64 overflow-y-auto space-y-1.5"></div>
+    </div>
+  </div>
+
+  <!-- Vista previa al tocar tarjeta recibida en el chat -->
+  <div id="receivedCardPreviewModal" class="fixed inset-0 z-[78] hidden items-center justify-center bg-black/65 p-4" role="dialog" aria-modal="true" aria-labelledby="receivedCardHeading">
+    <div class="studio-sheet w-full max-w-lg rounded-2xl border p-5 shadow-2xl space-y-3 text-xs">
+      <div class="flex items-center justify-between border-b pb-2">
+        <div class="min-w-0">
+          <h3 id="receivedCardHeading" class="text-base font-extrabold truncate">Elemento compartido</h3>
+          <p id="receivedCardMeta" class="text-[11px] studio-muted"></p>
+        </div>
+        <button type="button" data-action="close-modals" class="inline-flex h-8 w-8 items-center justify-center rounded-lg border studio-btn">✕</button>
+      </div>
+      <pre id="receivedCardBody" class="rounded-xl border p-3 font-mono text-xs max-h-60 overflow-auto studio-subpanel whitespace-pre-wrap"></pre>
+      <div>
+        <label for="receivedCardFolderSelect" class="block font-semibold mb-1">Guardar en carpeta:</label>
+        <select id="receivedCardFolderSelect" class="w-full rounded-xl border px-3 py-1.5 studio-input">
+          <option value="Recibidos">Recibidos (automático)</option>
+        </select>
+      </div>
+      <div class="flex flex-wrap justify-end gap-2 pt-1">
+        <button type="button" data-action="received-card-save-only" class="rounded-xl border px-3.5 py-2 font-semibold studio-btn">Guardar en mi atril</button>
+        <button type="button" data-action="received-card-save-open" class="rounded-xl bg-emerald-700 px-3.5 py-2 font-semibold text-white">Guardar y abrir ahora</button>
       </div>
     </div>
   </div>

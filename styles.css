@@ -1526,3 +1526,71 @@ html.sheet-minimal #fullscreenSheetViewport {
   border-color: rgba(28, 25, 23, 0.2);
   background: rgba(28, 25, 23, 0.05);
 }
+
+/* ==========================================================================
+   CHAT 1 A 1, HOJA DE COMPARTIR Y SINCRONIZACIÓN EN VIVO
+   ========================================================================== */
+.h-11 { height: 2.75rem; }
+.w-11 { width: 2.75rem; }
+.h-12 { height: 3rem; }
+.w-12 { width: 3rem; }
+.h-full { height: 100%; }
+.bg-emerald-600 { background-color: #059669; }
+.border-emerald-600 { border-color: #059669; }
+.ring-1 { box-shadow: 0 0 0 1px var(--accent, #059669); }
+.ring-emerald-500 { --tw-ring-color: #10b981; }
+
+@media (min-width: 1024px) {
+  .lg\:flex { display: flex !important; }
+}
+
+.chat-bubble-me {
+  background-color: var(--accent, #047857);
+  color: #ffffff;
+  border: 1px solid transparent;
+}
+
+.chat-bubble-them {
+  background-color: var(--bg-segmented, rgba(120, 113, 108, 0.12));
+  color: var(--text-primary);
+  border: 1px solid var(--border-color, rgba(120, 113, 108, 0.22));
+}
+
+#shareSheetModal:not(.hidden) {
+  align-items: flex-end;
+  padding: 0;
+}
+@media (min-width: 640px) {
+  #shareSheetModal:not(.hidden) {
+    align-items: center;
+    padding: 1rem;
+  }
+}
+
+#shareSheetCard {
+  border-top-left-radius: 1.5rem;
+  border-top-right-radius: 1.5rem;
+  max-height: 88dvh;
+}
+@media (min-width: 640px) {
+  #shareSheetCard {
+    border-radius: 1rem;
+  }
+}
+
+#chatDrawerPanel {
+  width: 100%;
+  height: 100dvh;
+}
+@media (min-width: 1024px) {
+  #chatDrawerPanel {
+    width: min(760px, 92vw);
+    height: 100dvh;
+    border-left-width: 1px;
+  }
+}
+
+html.stage-locked #chatLiveBanner,
+html.rehearsal-mode #chatLiveBanner {
+  display: none !important;
+}
